@@ -62,6 +62,28 @@ ZSW_LV_IMG_DECLARE(ui_img_discord_png);
 ZSW_LV_IMG_DECLARE(ui_img_linkedin_png);
 ZSW_LV_IMG_DECLARE(fb_messenger_logo);
 ZSW_LV_IMG_DECLARE(reddit_logo);
+ZSW_LV_IMG_DECLARE(notif_google);
+ZSW_LV_IMG_DECLARE(notif_spotify);
+ZSW_LV_IMG_DECLARE(notif_chatgpt);
+ZSW_LV_IMG_DECLARE(notif_ntfy);
+ZSW_LV_IMG_DECLARE(notif_play_store);
+ZSW_LV_IMG_DECLARE(notif_chrome);
+ZSW_LV_IMG_DECLARE(notif_photos);
+ZSW_LV_IMG_DECLARE(notif_outlook);
+ZSW_LV_IMG_DECLARE(notif_teams);
+ZSW_LV_IMG_DECLARE(notif_google_news);
+ZSW_LV_IMG_DECLARE(notif_ebay);
+ZSW_LV_IMG_DECLARE(notif_bambu_handy);
+ZSW_LV_IMG_DECLARE(notif_netflix);
+ZSW_LV_IMG_DECLARE(notif_infomentor);
+ZSW_LV_IMG_DECLARE(notif_sonos);
+ZSW_LV_IMG_DECLARE(notif_facebook);
+ZSW_LV_IMG_DECLARE(notif_tradera);
+ZSW_LV_IMG_DECLARE(notif_ps_app);
+ZSW_LV_IMG_DECLARE(notif_claude);
+ZSW_LV_IMG_DECLARE(notif_wallet);
+ZSW_LV_IMG_DECLARE(notif_blocket);
+ZSW_LV_IMG_DECLARE(notif_fit);
 ZSW_LV_IMG_DECLARE(youtube_logo);
 ZSW_LV_IMG_DECLARE(sms_icon);
 ZSW_LV_IMG_DECLARE(google_calendar_icon);
@@ -324,6 +346,50 @@ const void *zsw_ui_utils_icon_from_notification(zsw_notification_src_t src)
             return ZSW_LV_IMG_USE(youtube_logo);
         case NOTIFICATION_SRC_CALENDAR:
             return ZSW_LV_IMG_USE(google_calendar_icon);
+        case NOTIFICATION_SRC_GOOGLE:
+            return ZSW_LV_IMG_USE(notif_google);
+        case NOTIFICATION_SRC_SPOTIFY:
+            return ZSW_LV_IMG_USE(notif_spotify);
+        case NOTIFICATION_SRC_CHATGPT:
+            return ZSW_LV_IMG_USE(notif_chatgpt);
+        case NOTIFICATION_SRC_NTFY:
+            return ZSW_LV_IMG_USE(notif_ntfy);
+        case NOTIFICATION_SRC_PLAY_STORE:
+            return ZSW_LV_IMG_USE(notif_play_store);
+        case NOTIFICATION_SRC_CHROME:
+            return ZSW_LV_IMG_USE(notif_chrome);
+        case NOTIFICATION_SRC_PHOTOS:
+            return ZSW_LV_IMG_USE(notif_photos);
+        case NOTIFICATION_SRC_OUTLOOK:
+            return ZSW_LV_IMG_USE(notif_outlook);
+        case NOTIFICATION_SRC_TEAMS:
+            return ZSW_LV_IMG_USE(notif_teams);
+        case NOTIFICATION_SRC_GOOGLE_NEWS:
+            return ZSW_LV_IMG_USE(notif_google_news);
+        case NOTIFICATION_SRC_EBAY:
+            return ZSW_LV_IMG_USE(notif_ebay);
+        case NOTIFICATION_SRC_BAMBU_HANDY:
+            return ZSW_LV_IMG_USE(notif_bambu_handy);
+        case NOTIFICATION_SRC_NETFLIX:
+            return ZSW_LV_IMG_USE(notif_netflix);
+        case NOTIFICATION_SRC_INFOMENTOR:
+            return ZSW_LV_IMG_USE(notif_infomentor);
+        case NOTIFICATION_SRC_SONOS:
+            return ZSW_LV_IMG_USE(notif_sonos);
+        case NOTIFICATION_SRC_FACEBOOK:
+            return ZSW_LV_IMG_USE(notif_facebook);
+        case NOTIFICATION_SRC_TRADERA:
+            return ZSW_LV_IMG_USE(notif_tradera);
+        case NOTIFICATION_SRC_PS_APP:
+            return ZSW_LV_IMG_USE(notif_ps_app);
+        case NOTIFICATION_SRC_CLAUDE:
+            return ZSW_LV_IMG_USE(notif_claude);
+        case NOTIFICATION_SRC_WALLET:
+            return ZSW_LV_IMG_USE(notif_wallet);
+        case NOTIFICATION_SRC_BLOCKET:
+            return ZSW_LV_IMG_USE(notif_blocket);
+        case NOTIFICATION_SRC_FIT:
+            return ZSW_LV_IMG_USE(notif_fit);
         default:
 #ifdef CONFIG_BT_ANCS_CLIENT
             if (ble_ancs_present()) {
@@ -362,6 +428,50 @@ const char *zsw_ui_utils_source_from_notification(zsw_notification_src_t src)
             return "YouTube";
         case NOTIFICATION_SRC_CALENDAR:
             return "Calendar";
+        case NOTIFICATION_SRC_GOOGLE:
+            return "Google";
+        case NOTIFICATION_SRC_SPOTIFY:
+            return "Spotify";
+        case NOTIFICATION_SRC_CHATGPT:
+            return "ChatGPT";
+        case NOTIFICATION_SRC_NTFY:
+            return "ntfy";
+        case NOTIFICATION_SRC_PLAY_STORE:
+            return "Play Store";
+        case NOTIFICATION_SRC_CHROME:
+            return "Chrome";
+        case NOTIFICATION_SRC_PHOTOS:
+            return "Photos";
+        case NOTIFICATION_SRC_OUTLOOK:
+            return "Outlook";
+        case NOTIFICATION_SRC_TEAMS:
+            return "Teams";
+        case NOTIFICATION_SRC_GOOGLE_NEWS:
+            return "Google News";
+        case NOTIFICATION_SRC_EBAY:
+            return "eBay";
+        case NOTIFICATION_SRC_BAMBU_HANDY:
+            return "Bambu Handy";
+        case NOTIFICATION_SRC_NETFLIX:
+            return "Netflix";
+        case NOTIFICATION_SRC_INFOMENTOR:
+            return "InfoMentor";
+        case NOTIFICATION_SRC_SONOS:
+            return "Sonos";
+        case NOTIFICATION_SRC_FACEBOOK:
+            return "Facebook";
+        case NOTIFICATION_SRC_TRADERA:
+            return "Tradera";
+        case NOTIFICATION_SRC_PS_APP:
+            return "PS App";
+        case NOTIFICATION_SRC_CLAUDE:
+            return "Claude";
+        case NOTIFICATION_SRC_WALLET:
+            return "Google Wallet";
+        case NOTIFICATION_SRC_BLOCKET:
+            return "Blocket";
+        case NOTIFICATION_SRC_FIT:
+            return "Fit";
         default:
             return "Unknown";
     }

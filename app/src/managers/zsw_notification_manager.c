@@ -160,6 +160,65 @@ static void notification_mgr_zbus_ble_comm_data_callback(const struct zbus_chann
     }
 }
 
+// App names as the phone sends them in src; Android sends the app label in the
+// phone's language.
+static const struct {
+    const char *name;
+    zsw_notification_src_t src;
+} sources[] = {
+    {"Messenger", NOTIFICATION_SRC_FB_MESSENGER},
+    {"WhatsApp", NOTIFICATION_SRC_WHATSAPP},
+    {"Gmail", NOTIFICATION_SRC_GMAIL},
+    {"Home Assistant", NOTIFICATION_SRC_HOME_ASSISTANT},
+    {"Discord", NOTIFICATION_SRC_DISCORD},
+    {"LinkedIn", NOTIFICATION_SRC_LINKEDIN},
+    {"Reddit", NOTIFICATION_SRC_REDDIT},
+    {"YouTube", NOTIFICATION_SRC_YOUTUBE},
+    {"Messages", NOTIFICATION_SRC_COMMON_MESSENGER},
+    {"Calendar", NOTIFICATION_SRC_CALENDAR},
+    {"Kalender", NOTIFICATION_SRC_CALENDAR},
+    {"Google", NOTIFICATION_SRC_GOOGLE},
+    {"Spotify", NOTIFICATION_SRC_SPOTIFY},
+    {"ChatGPT", NOTIFICATION_SRC_CHATGPT},
+    {"ntfy", NOTIFICATION_SRC_NTFY},
+    {"Google Play Butik", NOTIFICATION_SRC_PLAY_STORE},
+    {"Google Play Store", NOTIFICATION_SRC_PLAY_STORE},
+    {"Play Store", NOTIFICATION_SRC_PLAY_STORE},
+    {"Chrome", NOTIFICATION_SRC_CHROME},
+    {"Foto", NOTIFICATION_SRC_PHOTOS},
+    {"Photos", NOTIFICATION_SRC_PHOTOS},
+    {"Google Foto", NOTIFICATION_SRC_PHOTOS},
+    {"Google Photos", NOTIFICATION_SRC_PHOTOS},
+    {"Outlook", NOTIFICATION_SRC_OUTLOOK},
+    {"Teams", NOTIFICATION_SRC_TEAMS},
+    {"Google Nyheter", NOTIFICATION_SRC_GOOGLE_NEWS},
+    {"Google News", NOTIFICATION_SRC_GOOGLE_NEWS},
+    {"eBay", NOTIFICATION_SRC_EBAY},
+    {"Bambu Handy", NOTIFICATION_SRC_BAMBU_HANDY},
+    {"Netflix", NOTIFICATION_SRC_NETFLIX},
+    {"InfoMentor", NOTIFICATION_SRC_INFOMENTOR},
+    {"Sonos", NOTIFICATION_SRC_SONOS},
+    {"Facebook", NOTIFICATION_SRC_FACEBOOK},
+    {"Tradera", NOTIFICATION_SRC_TRADERA},
+    {"PS App", NOTIFICATION_SRC_PS_APP},
+    {"PlayStation App", NOTIFICATION_SRC_PS_APP},
+    {"Claude", NOTIFICATION_SRC_CLAUDE},
+    {"Google Wallet", NOTIFICATION_SRC_WALLET},
+    {"Blocket", NOTIFICATION_SRC_BLOCKET},
+    {"Fitness", NOTIFICATION_SRC_FIT},
+    {"Fit", NOTIFICATION_SRC_FIT},
+};
+
+static zsw_notification_src_t source_from_name(const char *name, size_t len)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(sources); i++) {
+        if (strlen(sources[i].name) == len && strncmp(sources[i].name, name, len) == 0) {
+            return sources[i].src;
+        }
+    }
+    return NOTIFICATION_SRC_NONE;
+}
+
 void zsw_notification_manager_init(void)
 {
     memset(notifications, 0, sizeof(notifications));
@@ -194,75 +253,15 @@ zsw_not_mngr_notification_t *zsw_notification_manager_add(const ble_comm_notify_
 
     memset(&notifications[idx], 0, sizeof(zsw_not_mngr_notification_t));
 
-    if (strncmp(not->src, "Messenger", not->src_len) == 0) {
-        notifications[idx].src = NOTIFICATION_SRC_FB_MESSENGER;
-        notifications[idx].id = not->id;
-        copy_field_utf8(notifications[idx].body, sizeof(notifications[idx].body), not->body, not->body_len);
-        copy_field_utf8(notifications[idx].sender, sizeof(notifications[idx].sender), not->title, not->title_len);
-    } else if (strncmp(not->src, "WhatsApp", not->src_len) == 0) {
-        // {"t":"notify","id":1700974318,"src":"WhatsApp","title":"Daniel Kampert","subject":"","body":"H","sender":""}
-
-        notifications[idx].src = NOTIFICATION_SRC_WHATSAPP;
-        notifications[idx].id = not->id;
-        copy_field_utf8(notifications[idx].sender, sizeof(notifications[idx].sender), not->title, not->title_len);
-        copy_field_utf8(notifications[idx].body, sizeof(notifications[idx].body), not->body, not->body_len);
-    } else if (strncmp(not->src, "Gmail", not->src_len) == 0) {
-        // {t:"notify",id:1670967782,src:"Gmail",title:"Jakob Krantz",body:"Nytt test\nDetta YR NÖTT"
-
-        // TODO Subject is before first \n in body so extract that into title field.
-        notifications[idx].src = NOTIFICATION_SRC_GMAIL;
-        notifications[idx].id = not->id;
-        copy_field_utf8(notifications[idx].body, sizeof(notifications[idx].body), not->body, not->body_len);
-        copy_field_utf8(notifications[idx].sender, sizeof(notifications[idx].sender), not->title, not->title_len);
-    } else if (strncmp(not->src, "Home Assistant", not->src_len) == 0) {
-        // {"t":"notify","id":1701847200,"src":"Home Assistant","title":"Message.","subject":"","body":"Gute Nacht","sender":""}
-
-        notifications[idx].src = NOTIFICATION_SRC_HOME_ASSISTANT;
-        notifications[idx].id = not->id;
-        copy_field_utf8(notifications[idx].body, sizeof(notifications[idx].body), not->body, not->body_len);
-        copy_field_utf8(notifications[idx].sender, sizeof(notifications[idx].sender), not->title, not->title_len);
-    } else if (strncmp(not->src, "Discord", not->src_len) == 0) {
-        // {"t":"notify","id":1701847200,"src":"Discord","title":"Message.","subject":"","body":"Gute Nacht","sender":""}
-
-        notifications[idx].src = NOTIFICATION_SRC_DISCORD;
-        notifications[idx].id = not->id;
-        copy_field_utf8(notifications[idx].body, sizeof(notifications[idx].body), not->body, not->body_len);
-        copy_field_utf8(notifications[idx].sender, sizeof(notifications[idx].sender), not->title, not->title_len);
-    } else if (strncmp(not->src, "LinkedIn", not->src_len) == 0) {
-        // {"t":"notify","id":1701847200,"src":"LinkedIn","title":"Message.","subject":"","body":"Gute Nacht","sender":""}
-
-        notifications[idx].src = NOTIFICATION_SRC_LINKEDIN;
-        notifications[idx].id = not->id;
-        copy_field_utf8(notifications[idx].body, sizeof(notifications[idx].body), not->body, not->body_len);
-        copy_field_utf8(notifications[idx].sender, sizeof(notifications[idx].sender), not->title, not->title_len);
-    } else if (strncmp(not->src, "Reddit", not->src_len) == 0) {
-        notifications[idx].src = NOTIFICATION_SRC_REDDIT;
-        notifications[idx].id = not->id;
-        copy_field_utf8(notifications[idx].body, sizeof(notifications[idx].body), not->body, not->body_len);
-        copy_field_utf8(notifications[idx].sender, sizeof(notifications[idx].sender), not->title, not->title_len);
-    } else if (strncmp(not->src, "YouTube", not->src_len) == 0) {
-        notifications[idx].src = NOTIFICATION_SRC_YOUTUBE;
-        notifications[idx].id = not->id;
-        copy_field_utf8(notifications[idx].body, sizeof(notifications[idx].body), not->body, not->body_len);
-        copy_field_utf8(notifications[idx].sender, sizeof(notifications[idx].sender), not->title, not->title_len);
-    } else if (strncmp(not->src, "Messages", not->src_len) == 0) {
-        notifications[idx].src = NOTIFICATION_SRC_COMMON_MESSENGER;
-        notifications[idx].id = not->id;
-        copy_field_utf8(notifications[idx].body, sizeof(notifications[idx].body), not->body, not->body_len);
-        copy_field_utf8(notifications[idx].sender, sizeof(notifications[idx].sender), not->title, not->title_len);
-    } else if (strncmp(not->src, "Calendar", not->src_len) == 0 || strncmp(not->src, "Kalender", not->src_len) == 0) {
-        notifications[idx].src = NOTIFICATION_SRC_CALENDAR;
-        notifications[idx].id = not->id;
-        copy_field_utf8(notifications[idx].body, sizeof(notifications[idx].body), not->body, not->body_len);
+    zsw_notification_src_t src = source_from_name(not->src, not->src_len);
+    notifications[idx].src = src;
+    notifications[idx].id = not->id;
+    copy_field_utf8(notifications[idx].body, sizeof(notifications[idx].body), not->body, not->body_len);
+    if (src != NOTIFICATION_SRC_NONE) {
         copy_field_utf8(notifications[idx].sender, sizeof(notifications[idx].sender), not->title, not->title_len);
     } else {
-        // TODO add more
-        // For example debug notfication
-        // {t:"notify",id:1670967783,src:"Bangle.js Gadgetbridge",subject:"Testar",body:"Testar",sender:"Testar",tel:"Testar"}
-        notifications[idx].src = NOTIFICATION_SRC_NONE;
-        notifications[idx].id = not->id;
+        // Unknown apps show their name from src.
         copy_field_utf8(notifications[idx].title, sizeof(notifications[idx].title), not->src, not->src_len);
-        copy_field_utf8(notifications[idx].body, sizeof(notifications[idx].body), not->body, not->body_len);
         // Android companions send who wrote the message as the title, not as the sender.
         if (not->sender_len > 0) {
             copy_field_utf8(notifications[idx].sender, sizeof(notifications[idx].sender), not->sender, not->sender_len);
