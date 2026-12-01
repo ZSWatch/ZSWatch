@@ -238,7 +238,7 @@ static void popup_show(lv_obj_t *parent, lv_group_t *group)
             create_button(panel, ZSW_LV_IMG_USE(mic_icon), NULL, ZSW_COLOR_ACCENT, lv_color_white(), on_reply_clicked, 0,
                           BUTTON_HEIGHT);
         }
-        create_button(panel, NULL, LV_SYMBOL_TRASH, neutral, ZSW_COLOR_RED, on_dismiss_clicked, x, BUTTON_HEIGHT);
+        create_button(panel, NULL, LV_SYMBOL_CLOSE, neutral, lv_color_white(), on_dismiss_clicked, x, BUTTON_HEIGHT);
         lv_group_focus_obj(back);
     } else if (can_reply) {
         create_button(panel, NULL, LV_SYMBOL_CLOSE, neutral, lv_color_white(), on_dismiss_clicked, -44, BUTTON_HEIGHT);

@@ -257,7 +257,6 @@ static lv_obj_t *create_empty_view(lv_obj_t *parent)
     lv_obj_set_flex_flow(view, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(view, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(view, 6, 0);
-    zsw_ui_glow_create(view, ZSW_COLOR_ACCENT);
 
     lv_obj_t *badge = lv_obj_create(view);
     lv_obj_remove_style_all(badge);
@@ -265,20 +264,16 @@ static lv_obj_t *create_empty_view(lv_obj_t *parent)
     lv_obj_set_style_radius(badge, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(badge, ZSW_COLOR_SURFACE, 0);
     lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(badge, ZSW_COLOR_ACCENT, 0);
-    lv_obj_set_style_border_opa(badge, LV_OPA_40, 0);
+    lv_obj_set_style_border_color(badge, ZSW_COLOR_OUTLINE, 0);
     lv_obj_set_style_border_width(badge, 2, 0);
     lv_obj_set_style_margin_bottom(badge, 8, 0);
     lv_obj_clear_flag(badge, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_center(zsw_ui_label_create(badge, LV_SYMBOL_BELL, ZSW_FONT_HEADLINE, ZSW_COLOR_ACCENT));
+    lv_obj_center(zsw_ui_label_create(badge, LV_SYMBOL_BELL, ZSW_FONT_HEADLINE, ZSW_COLOR_TEXT_DIM));
 
-    lv_obj_t *title = zsw_ui_label_create(view, "All caught up", ZSW_FONT_TITLE, ZSW_COLOR_TEXT);
-    lv_obj_t *hint = zsw_ui_label_create(view, "New notifications from\nyour phone show up here", ZSW_FONT_CAPTION,
-                                         ZSW_COLOR_TEXT_DIM);
+    lv_obj_t *title = zsw_ui_label_create(view, "No notifications", ZSW_FONT_BODY, ZSW_COLOR_TEXT_DIM);
 
     zsw_ui_slide_in(badge, 0);
     zsw_ui_slide_in(title, 60);
-    zsw_ui_slide_in(hint, 120);
 
     return view;
 }
