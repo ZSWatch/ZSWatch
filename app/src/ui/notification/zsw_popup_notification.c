@@ -38,6 +38,8 @@ static bool popup_back(void);
 
 static on_close_notif_cb_t on_close_cb;
 static bool dismissed;
+// Opened from the notification list: back keeps the notification.
+static bool reading;
 // Copied, as the popup may wait behind another overlay.
 static zsw_not_mngr_notification_t notif;
 static lv_obj_t *panel;
@@ -60,7 +62,17 @@ void zsw_notification_popup_show(const zsw_not_mngr_notification_t *notification
 {
     notif = *notification;
     on_close_cb = close_cb;
+    reading = false;
     overlay.timeout_ms = close_after_seconds * 1000;
+    zsw_overlay_show(&overlay);
+}
+
+void zsw_notification_popup_open(const zsw_not_mngr_notification_t *notification, on_close_notif_cb_t remove_cb)
+{
+    notif = *notification;
+    on_close_cb = remove_cb;
+    reading = true;
+    overlay.timeout_ms = 0;
     zsw_overlay_show(&overlay);
 }
 
@@ -105,6 +117,12 @@ static void on_dismiss_clicked(lv_event_t *e)
     zsw_notification_popup_remove();
 }
 
+static void on_back_clicked(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    zsw_overlay_close(&overlay);
+}
+
 static void on_reply_clicked(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -131,9 +149,11 @@ static lv_obj_t *create_button(lv_obj_t *parent, const void *icon, const char *t
     if (icon) {
         zsw_ui_utils_create_icon(btn, icon, 20, text_color);
     }
-    lv_obj_t *label = lv_label_create(btn);
-    lv_label_set_text(label, text);
-    lv_obj_set_style_text_color(label, text_color, 0);
+    if (text) {
+        lv_obj_t *label = lv_label_create(btn);
+        lv_label_set_text(label, text);
+        lv_obj_set_style_text_color(label, text_color, 0);
+    }
     return btn;
 }
 
@@ -209,7 +229,18 @@ static void popup_show(lv_obj_t *parent, lv_group_t *group)
     lv_obj_set_style_pad_bottom(body, 8, 0);
 
     lv_color_t neutral = ZSW_COLOR_SURFACE_HIGH;
-    if (notif.can_reply && IS_ENABLED(CONFIG_ZSW_NOTIFICATION_REPLY)) {
+    bool can_reply = notif.can_reply && IS_ENABLED(CONFIG_ZSW_NOTIFICATION_REPLY);
+    if (reading) {
+        int x = can_reply ? 52 : 28;
+        lv_obj_t *back = create_button(panel, NULL, LV_SYMBOL_LEFT, neutral, lv_color_white(), on_back_clicked, -x,
+                                       BUTTON_HEIGHT);
+        if (can_reply) {
+            create_button(panel, ZSW_LV_IMG_USE(mic_icon), NULL, ZSW_COLOR_ACCENT, lv_color_white(), on_reply_clicked, 0,
+                          BUTTON_HEIGHT);
+        }
+        create_button(panel, NULL, LV_SYMBOL_TRASH, neutral, ZSW_COLOR_RED, on_dismiss_clicked, x, BUTTON_HEIGHT);
+        lv_group_focus_obj(back);
+    } else if (can_reply) {
         create_button(panel, NULL, LV_SYMBOL_CLOSE, neutral, lv_color_white(), on_dismiss_clicked, -44, BUTTON_HEIGHT);
         lv_obj_t *reply = create_button(panel, ZSW_LV_IMG_USE(mic_icon), "Reply", ZSW_COLOR_ACCENT, lv_color_white(),
                                         on_reply_clicked, 24, 92);
@@ -232,6 +263,10 @@ bool zsw_notification_popup_is_shown(void)
 
 static bool popup_back(void)
 {
+    if (reading) {
+        zsw_overlay_close(&overlay);
+        return true;
+    }
     zsw_notification_popup_remove();
     return true;
 }

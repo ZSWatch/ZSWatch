@@ -4,6 +4,7 @@
 #include "../notification_ui.h"
 #include "ui/zsw_ui.h"
 #include "ui/zsw_ui_theme.h"
+#include "ui/zsw_ui_widgets.h"
 
 ZSW_LV_IMG_DECLARE(mic_icon);
 
@@ -245,6 +246,43 @@ static void build_notification_entry(lv_obj_t *parent, const zsw_not_mngr_notifi
     lv_obj_clear_state(ui_LabelBody, LV_STATE_CHECKED | LV_STATE_FOCUSED | LV_STATE_FOCUS_KEY);
 }
 
+static lv_obj_t *create_empty_view(lv_obj_t *parent)
+{
+    lv_obj_t *view = lv_obj_create(parent);
+    lv_obj_remove_style_all(view);
+    lv_obj_set_size(view, LV_PCT(100), LV_PCT(100));
+    lv_obj_clear_flag(view, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(view, ZSW_COLOR_BG, 0);
+    lv_obj_set_style_bg_opa(view, LV_OPA_COVER, 0);
+    lv_obj_set_flex_flow(view, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(view, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(view, 6, 0);
+    zsw_ui_glow_create(view, ZSW_COLOR_ACCENT);
+
+    lv_obj_t *badge = lv_obj_create(view);
+    lv_obj_remove_style_all(badge);
+    lv_obj_set_size(badge, 76, 76);
+    lv_obj_set_style_radius(badge, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(badge, ZSW_COLOR_SURFACE, 0);
+    lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(badge, ZSW_COLOR_ACCENT, 0);
+    lv_obj_set_style_border_opa(badge, LV_OPA_40, 0);
+    lv_obj_set_style_border_width(badge, 2, 0);
+    lv_obj_set_style_margin_bottom(badge, 8, 0);
+    lv_obj_clear_flag(badge, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_center(zsw_ui_label_create(badge, LV_SYMBOL_BELL, ZSW_FONT_HEADLINE, ZSW_COLOR_ACCENT));
+
+    lv_obj_t *title = zsw_ui_label_create(view, "All caught up", ZSW_FONT_TITLE, ZSW_COLOR_TEXT);
+    lv_obj_t *hint = zsw_ui_label_create(view, "New notifications from\nyour phone show up here", ZSW_FONT_CAPTION,
+                                         ZSW_COLOR_TEXT_DIM);
+
+    zsw_ui_slide_in(badge, 0);
+    zsw_ui_slide_in(title, 60);
+    zsw_ui_slide_in(hint, 120);
+
+    return view;
+}
+
 void notifications_ui_page_init(on_notification_remove_cb_t not_removed_cb, on_notification_open_cb_t not_open_cb)
 {
     notification_removed_callback = not_removed_cb;
@@ -270,12 +308,7 @@ void notifications_ui_page_create(lv_obj_t *parent, lv_group_t *group)
     lv_obj_set_scroll_snap_y(main_page, LV_SCROLL_SNAP_CENTER);
     lv_obj_set_scrollbar_mode(main_page, LV_SCROLLBAR_MODE_OFF);
 
-    empty_label = lv_label_create(parent);
-    lv_label_set_text(empty_label, LV_SYMBOL_BELL "\n\nNo notifications");
-    lv_obj_set_style_text_font(empty_label, ZSW_FONT_BODY, 0);
-    lv_obj_set_style_text_align(empty_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_color(empty_label, ZSW_COLOR_TEXT_DISABLED, 0);
-    lv_obj_center(empty_label);
+    empty_label = create_empty_view(parent);
 
     /*
         ui_ImgButtonClearAll = lv_imgbtn_create(lv_obj_create(parent));

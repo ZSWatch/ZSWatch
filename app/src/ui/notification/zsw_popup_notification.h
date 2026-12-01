@@ -28,6 +28,9 @@ typedef void (*on_close_notif_cb_t)(uint32_t id);
 void zsw_notification_popup_show(const zsw_not_mngr_notification_t *notification, on_close_notif_cb_t close_cb,
                                  uint32_t close_after_seconds);
 
+/** @brief  Show a notification to read. Back keeps it, only the trash button calls remove_cb. */
+void zsw_notification_popup_open(const zsw_not_mngr_notification_t *notification, on_close_notif_cb_t remove_cb);
+
 void zsw_notification_popup_remove(void);
 
 bool zsw_notification_popup_is_shown(void);
