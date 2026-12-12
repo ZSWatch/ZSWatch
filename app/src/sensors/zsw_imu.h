@@ -132,6 +132,9 @@ int zsw_imu_fetch_step_activity(zsw_imu_data_step_activity_t *activity);
 /** @brief Set the fetched step-count offset; raw events and snapshots are unchanged. */
 int zsw_imu_set_step_offset(int starting_step_offset);
 
+/** @brief Get the fetched step-count offset. */
+int zsw_imu_get_step_offset(int *step_offset);
+
 /** @brief Reset the hardware step counter and clear the step-count offset. */
 int zsw_imu_reset_step_count(void);
 
