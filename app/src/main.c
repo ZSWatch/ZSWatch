@@ -36,6 +36,7 @@
 #include <lvgl.h>
 
 #include <zsw_clock.h>
+#include "sensors/zsw_step_counter.h"
 #include "zsw_clock_timezone.h"
 #include <zsw_retained_ram_storage.h>
 #include <zsw_coredump.h>
@@ -112,6 +113,11 @@ static void run_init_work(struct k_work *item)
         if (hr_rc) {
             LOG_ERR("HR manager initialization failed: %d", hr_rc);
         }
+    }
+
+    int step_counter_ret = zsw_step_counter_init();
+    if (step_counter_ret != 0) {
+        LOG_ERR("Step counter initialization failed: %d", step_counter_ret);
     }
 
     zsw_imu_init();

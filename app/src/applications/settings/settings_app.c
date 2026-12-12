@@ -28,6 +28,7 @@
 #include "ble/ble_comm.h"
 #include "ble/ble_log_backend.h"
 #include "sensors/zsw_imu.h"
+#include "sensors/zsw_step_counter.h"
 #include "sensors/zsw_floor_counter.h"
 #include "drivers/zsw_display_control.h"
 #include "managers/zsw_app_manager.h"
@@ -476,7 +477,14 @@ static void on_clear_bonded_changed(lv_setting_value_t value, bool final)
 static void on_reset_steps_changed(lv_setting_value_t value, bool final)
 {
     if (final) {
-        zsw_imu_reset_step_count();
+        int ret = zsw_imu_reset_step_count();
+        if (ret != 0) {
+            LOG_ERR("IMU step counter reset failed: %d", ret);
+        }
+        ret = zsw_step_counter_legacy_reset();
+        if (ret != 0) {
+            LOG_ERR("Step counter synchronization failed: %d", ret);
+        }
     }
 }
 
