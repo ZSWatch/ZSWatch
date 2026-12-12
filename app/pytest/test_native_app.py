@@ -220,6 +220,9 @@ class TestNativeFloorCounter:
         match = self._command(sim, "floors", r"Floors: up=(\d+) down=(\d+)")
         return int(match[1]), int(match[2])
 
+    def _steps_count(self, sim):
+        return self._command(sim, "steps", r"Daily steps: (\d+) \(reason=(restored|update)\)")
+
     def _wait_for_counts(self, sim, expected, timeout=3):
         deadline = time.monotonic() + timeout
         actual = None
@@ -229,6 +232,17 @@ class TestNativeFloorCounter:
                 return
             time.sleep(0.1)
         pytest.fail(f"Expected floors {expected}, got {actual}: {sim.get_logs()}")
+
+    def test_step_counter_publishes_daily_total(self, sim):
+        restored = self._steps_count(sim)
+        assert restored.group(2) == "restored"
+        baseline = int(restored.group(1))
+
+        self._steps(sim, 100)
+        assert int(self._steps_count(sim).group(1)) == baseline + 100
+
+        self._steps(sim, 125, snapshot=True)
+        assert int(self._steps_count(sim).group(1)) == baseline + 125
 
     def test_default_enabled_starts_idle_without_fast_requests(self, sim):
         deadline = time.monotonic() + 3
@@ -326,6 +340,9 @@ class TestNativeFloorCounter:
         self._wait_for_counts(sim, (0, 0), timeout=5)
         logs = sim.get_logs()
         assert logs.count("Daily step reset alarm triggered") == 1, logs
+        # native_sim has no BMI270, so the reset fails and must keep the daily total.
+        assert "IMU step counter reset failed" in logs, logs
+        assert int(self._steps_count(sim).group(1)) == 140
 
         # Allow the callback's delayed re-registration to cross midnight.
         time.sleep(5)

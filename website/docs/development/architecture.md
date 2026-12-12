@@ -115,6 +115,7 @@ Key rules:
 | `periodic_event_100ms_chan` | Tick | Timer → Subscribers | 100 ms periodic event |
 | `periodic_event_1s_chan` | Tick | Timer → Subscribers | 1-second periodic event |
 | `periodic_event_10s_chan` | Tick | Timer → Subscribers | 10-second periodic event |
+| `step_count_chan` | Daily step total and reason | Step Counter → Consumers | Restored total and updates derived from raw cumulative IMU step events |
 | `zsw_notification_mgr_chan` | Notification | Notif Mgr → Apps | New notification received |
 | `zsw_notification_mgr_remove_chan` | Notification ID | Notif Mgr → Apps | Notification dismissed/removed |
 | `voice_memo_event_chan` | Voice memo event | Recording Mgr → Apps | Voice memo recorded/deleted/list updated |
@@ -197,10 +198,16 @@ The IMU owns step/activity detection and one-second cumulative step snapshots.
 Snapshots read the existing count, not additional steps, and cannot start an episode
 by themselves.
 
+The step counter service combines raw step events with the same-day total restored
+from Fitness history. It publishes `RESTORED` during startup and `UPDATE` for step
+events. Fitness still owns history and the existing applications have not yet
+migrated from the IMU fetch API.
+
 The Altimeter retains calibration, altitude calculation, charts, and UI. It supplies
 ambient temperature to the counter; sea-level calibration does not count as a climb.
 
-Diagnostics: `floors`, `event pressure <hPa>`, and `event step <count> [snapshot]`.
+Diagnostics: `steps`, `floors`, `event pressure <hPa>`, and
+`event step <count> [snapshot]`.
 Add `boards/step_debug.conf` for BMI270 IRQ diagnostics and tracking logs.
 
 ### Heart Rate Manager

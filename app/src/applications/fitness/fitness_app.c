@@ -24,6 +24,7 @@
 #include "zephyr/zbus/zbus.h"
 #include "events/accel_event.h"
 #include "sensors/zsw_imu.h"
+#include "sensors/zsw_step_counter.h"
 #include "zsw_clock.h"
 #include "zsw_alarm.h"
 #include "history/zsw_history.h"
@@ -89,7 +90,15 @@ static void reset_steps_if_needed(void)
         .data.data.step.count = 0
     };
     LOG_DBG("Reset step counter");
-    zsw_imu_reset_step_count();
+    int ret = zsw_imu_reset_step_count();
+    if (ret != 0) {
+        LOG_WRN("IMU step counter reset failed: %d", ret);
+        return;
+    }
+    ret = zsw_step_counter_legacy_reset();
+    if (ret != 0) {
+        LOG_ERR("Step counter synchronization failed: %d", ret);
+    }
     zbus_chan_pub(&accel_data_chan, &evt, K_MSEC(250));
 }
 
@@ -258,9 +267,16 @@ static int fitness_app_add(void)
 
     zsw_clock_get_time(&time);
 
-    // If watch was reset the step counter restarts at 0, so we need to update the offset.
-    if (num_hist_samples > 0 && time.tm.tm_mday == samples[num_hist_samples - 1].time.tm_mday) {
-        zsw_imu_set_step_offset(samples[num_hist_samples - 1].steps);
+    if (num_hist_samples > 0) {
+        const zsw_step_date_t sample_date = {
+            .year = samples[num_hist_samples - 1].time.tm_year,
+            .month = samples[num_hist_samples - 1].time.tm_mon + 1,
+            .day = samples[num_hist_samples - 1].time.tm_mday,
+        };
+        int ret = zsw_step_counter_restore(samples[num_hist_samples - 1].steps, sample_date);
+        if (ret != 0) {
+            LOG_ERR("Failed to restore step count: %d", ret);
+        }
     }
 
     // Try to sample about every full hour

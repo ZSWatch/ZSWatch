@@ -32,6 +32,7 @@
 #include "events/battery_event.h"
 #include "events/pressure_event.h"
 #include "events/accel_event.h"
+#include "events/step_count_event.h"
 #include "events/ble_event.h"
 #include "sensors/zsw_floor_counter.h"
 #include "ble/ble_comm.h"
@@ -43,6 +44,7 @@
 ZBUS_CHAN_DECLARE(battery_sample_data_chan);
 ZBUS_CHAN_DECLARE(pressure_data_chan);
 ZBUS_CHAN_DECLARE(accel_data_chan);
+ZBUS_CHAN_DECLARE(step_count_chan);
 ZBUS_CHAN_DECLARE(ble_comm_data_chan);
 
 #if defined(CONFIG_THREAD_MONITOR) && defined(CONFIG_THREAD_STACK_INFO) && defined(CONFIG_INIT_STACKS)
@@ -920,6 +922,25 @@ static int ble_data_publish(void)
     zbus_chan_finish(&ble_comm_data_chan);
     return zbus_chan_notify(&ble_comm_data_chan, K_MSEC(250));
 }
+
+static int cmd_steps(const struct shell *sh, size_t argc, char **argv)
+{
+    ARG_UNUSED(argc);
+    ARG_UNUSED(argv);
+
+    zsw_step_count_event_t event;
+    int ret = zbus_chan_read(&step_count_chan, &event, K_NO_WAIT);
+    if (ret != 0) {
+        shell_error(sh, "Failed to read daily step count: %d", ret);
+        return ret;
+    }
+
+    const char *reason = event.reason == ZSW_STEP_COUNT_REASON_RESTORED ? "restored" : "update";
+    shell_print(sh, "Daily steps: %u (reason=%s)", event.daily_steps, reason);
+    return 0;
+}
+
+SHELL_CMD_REGISTER(steps, NULL, "Show the current daily step count", cmd_steps);
 
 static int cmd_event_weather(const struct shell *sh, size_t argc, char **argv)
 {
