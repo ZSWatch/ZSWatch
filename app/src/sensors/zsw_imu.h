@@ -135,7 +135,7 @@ int zsw_imu_set_step_offset(int starting_step_offset);
 /** @brief Get the fetched step-count offset. */
 int zsw_imu_get_step_offset(int *step_offset);
 
-/** @brief Reset the hardware step counter and clear the step-count offset. */
+/** @brief Reset the hardware step counter; clear the step-count offset only on success. */
 int zsw_imu_reset_step_count(void);
 
 /** @brief Release a feature claim; disable the feature after its last release. */

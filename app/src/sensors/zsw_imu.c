@@ -557,7 +557,6 @@ int zsw_imu_reset_step_count(void)
         return -ENODEV;
     }
 
-    atomic_set(&step_offset, 0);
     value.val1 = 0;
     value.val2 = 0;
 
@@ -573,6 +572,7 @@ int zsw_imu_reset_step_count(void)
 #ifdef CONFIG_ZSW_BMI270_STEP_DEBUG
     zsw_imu_step_debug_reset_end(true);
 #endif
+    atomic_set(&step_offset, 0);
 
     return 0;
 }

@@ -338,9 +338,11 @@ class TestNativeFloorCounter:
 
         self._command(sim, "event time 23 59 58", r"Injected time: 23:59:58")
         self._wait_for_counts(sim, (0, 0), timeout=5)
-        assert int(self._steps_count(sim).group(1)) == 0
         logs = sim.get_logs()
         assert logs.count("Daily step reset alarm triggered") == 1, logs
+        # native_sim has no BMI270, so the reset fails and must keep the daily total.
+        assert "IMU step counter reset failed" in logs, logs
+        assert int(self._steps_count(sim).group(1)) == 140
 
         # Allow the callback's delayed re-registration to cross midnight.
         time.sleep(5)

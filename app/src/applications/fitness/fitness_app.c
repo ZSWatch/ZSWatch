@@ -93,6 +93,7 @@ static void reset_steps_if_needed(void)
     int ret = zsw_imu_reset_step_count();
     if (ret != 0) {
         LOG_WRN("IMU step counter reset failed: %d", ret);
+        return;
     }
     ret = zsw_step_counter_legacy_reset();
     if (ret != 0) {
