@@ -35,6 +35,7 @@
 #include "events/step_count_event.h"
 #include "events/ble_event.h"
 #include "sensors/zsw_floor_counter.h"
+#include "sensors/zsw_step_counter.h"
 #include "ble/ble_comm.h"
 #if defined(CONFIG_DT_HAS_MAXIM_MAX32664C_ENABLED)
 #include "drivers/zsw_hr.h"
@@ -943,8 +944,21 @@ static int ble_data_publish(void)
 
 static int cmd_steps(const struct shell *sh, size_t argc, char **argv)
 {
-    ARG_UNUSED(argc);
-    ARG_UNUSED(argv);
+    if (argc > 1) {
+        if (argc != 2 || strcmp(argv[1], "reset") != 0) {
+            shell_error(sh, "Usage: steps [reset]");
+            return -EINVAL;
+        }
+
+        int ret = zsw_step_counter_reset();
+        if (ret != 0) {
+            shell_error(sh, "Failed to queue step counter reset: %d", ret);
+            return ret;
+        }
+
+        shell_print(sh, "Step counter reset queued");
+        return 0;
+    }
 
     zsw_step_count_event_t event;
     int ret = zbus_chan_read(&step_count_chan, &event, K_NO_WAIT);
@@ -963,7 +977,7 @@ static int cmd_steps(const struct shell *sh, size_t argc, char **argv)
     return 0;
 }
 
-SHELL_CMD_REGISTER(steps, NULL, "Show the current daily step count", cmd_steps);
+SHELL_CMD_ARG_REGISTER(steps, NULL, "Show daily steps or queue a hardware reset: steps [reset]", cmd_steps, 0, 1);
 
 static int cmd_event_weather(const struct shell *sh, size_t argc, char **argv)
 {

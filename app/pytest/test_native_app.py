@@ -256,6 +256,16 @@ class TestNativeFloorCounter:
         updated = self._steps_count(sim)
         assert (int(updated.group(1)), updated.group(2)) == (30, "update")
 
+    def test_step_reset_request_is_queued(self, sim):
+        self._command(sim, "steps reset", r"Step counter reset queued")
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            if "IMU step counter reset failed" in sim.get_logs():
+                return
+            assert not sim.has_crash(), sim.get_logs()
+            time.sleep(0.05)
+        pytest.fail(f"Queued reset work did not run: {sim.get_logs()}")
+
     def test_default_enabled_starts_idle_without_fast_requests(self, sim):
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:
