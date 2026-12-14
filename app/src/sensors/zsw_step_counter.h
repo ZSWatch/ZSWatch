@@ -37,3 +37,10 @@ int zsw_step_counter_restore(uint32_t steps, zsw_step_date_t sample_date);
 
 /** @brief Subscribe to raw IMU step events and publish the restored total. */
 int zsw_step_counter_init(void);
+
+/**
+ * @brief Queue a hardware step counter reset on the system work queue.
+ *
+ * @return 0 when the reset work was queued, or a negative errno code.
+ */
+int zsw_step_counter_reset(void);

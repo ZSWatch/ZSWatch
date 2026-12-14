@@ -31,15 +31,20 @@
 
 LOG_MODULE_REGISTER(zsw_step_counter, CONFIG_ZSW_SENSORS_LOG_LEVEL);
 
+BUILD_ASSERT(!IS_ENABLED(CONFIG_ZSW_BMI270_TRIGGER_OWN_THREAD),
+             "Step reset must serialize with BMI270 samples on the system work queue");
+
 ZBUS_CHAN_DECLARE(accel_data_chan);
 ZBUS_CHAN_DECLARE(step_count_chan);
 
 static void on_accel_event(const struct zbus_channel *chan);
+static void reset_work_handler(struct k_work *work);
 
 ZBUS_LISTENER_DEFINE(step_counter_accel_listener, on_accel_event);
 ZBUS_CHAN_ADD_OBS(accel_data_chan, step_counter_accel_listener, 2);
 
 static K_MUTEX_DEFINE(step_counter_lock);
+K_WORK_DEFINE(reset_work, reset_work_handler);
 static int32_t step_offset;
 static bool initialized;
 
@@ -110,6 +115,27 @@ int zsw_step_counter_init(void)
 
     LOG_INF("Step counter initialized at %u", restored_steps);
     return 0;
+}
+
+int zsw_step_counter_reset(void)
+{
+    int ret = k_work_submit(&reset_work);
+    if (ret < 0) {
+        LOG_ERR("Failed to queue step counter reset: %d", ret);
+        return ret;
+    }
+
+    return 0;
+}
+
+static void reset_work_handler(struct k_work *work)
+{
+    ARG_UNUSED(work);
+
+    int ret = zsw_imu_reset_step_count();
+    if (ret != 0) {
+        LOG_ERR("IMU step counter reset failed: %d", ret);
+    }
 }
 
 static void on_step_reset(void)
