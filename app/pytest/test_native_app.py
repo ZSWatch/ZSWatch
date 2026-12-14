@@ -266,6 +266,23 @@ class TestNativeFloorCounter:
             time.sleep(0.05)
         pytest.fail(f"Queued reset work did not run: {sim.get_logs()}")
 
+    def test_step_counter_restore_date_handling(self, sim):
+        self._command(sim, "steps restore 250 today", r"Step restore applied")
+        restored = self._steps_count(sim)
+        assert (int(restored.group(1)), restored.group(2)) == (250, "restored")
+
+        self._steps(sim, 10)
+        updated = self._steps_count(sim)
+        assert (int(updated.group(1)), updated.group(2)) == (260, "update")
+
+        self._command(sim, "steps restore 400 1900 1 1", r"Step restore applied")
+        stale = self._steps_count(sim)
+        assert (int(stale.group(1)), stale.group(2)) == (0, "restored")
+
+        self._steps(sim, 20)
+        updated = self._steps_count(sim)
+        assert (int(updated.group(1)), updated.group(2)) == (20, "update")
+
     def test_default_enabled_starts_idle_without_fast_requests(self, sim):
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:

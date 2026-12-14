@@ -35,6 +35,15 @@ typedef struct {
  */
 int zsw_step_counter_restore(uint32_t steps, zsw_step_date_t sample_date);
 
+#ifdef CONFIG_ZSW_TEST_STEP_RESTORE
+/**
+ * @brief Re-evaluate and publish a restore result for native tests.
+ *
+ * This test-only hook restarts service initialization with the supplied sample.
+ */
+int zsw_step_counter_test_restore(uint32_t steps, zsw_step_date_t sample_date);
+#endif
+
 /** @brief Subscribe to raw IMU step events and publish the restored total. */
 int zsw_step_counter_init(void);
 

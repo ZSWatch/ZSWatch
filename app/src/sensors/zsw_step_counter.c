@@ -71,10 +71,9 @@ static int publish_steps(uint32_t steps, zsw_step_count_reason_t reason)
     return zbus_chan_pub(&step_count_chan, &event, K_MSEC(100));
 }
 
-int zsw_step_counter_restore(uint32_t steps, zsw_step_date_t sample_date)
+static int get_restore_offset(uint32_t steps, zsw_step_date_t sample_date, int32_t *offset)
 {
     zsw_timeval_t now;
-    int32_t offset = 0;
 
     if (sample_date.year < 1900 || sample_date.month < 1 || sample_date.month > 12 ||
         sample_date.day < 1 || sample_date.day > 31) {
@@ -88,7 +87,20 @@ int zsw_step_counter_restore(uint32_t steps, zsw_step_date_t sample_date)
         if (steps > (uint32_t)INT_MAX) {
             return -ERANGE;
         }
-        offset = (int32_t)steps;
+        *offset = (int32_t)steps;
+    } else {
+        *offset = 0;
+    }
+
+    return 0;
+}
+
+int zsw_step_counter_restore(uint32_t steps, zsw_step_date_t sample_date)
+{
+    int32_t offset;
+    int ret = get_restore_offset(steps, sample_date, &offset);
+    if (ret != 0) {
+        return ret;
     }
 
     k_mutex_lock(&step_counter_lock, K_FOREVER);
@@ -97,7 +109,7 @@ int zsw_step_counter_restore(uint32_t steps, zsw_step_date_t sample_date)
         return -EALREADY;
     }
 
-    int ret = zsw_imu_set_step_offset(offset);
+    ret = zsw_imu_set_step_offset(offset);
     if (ret == 0) {
         step_offset = offset;
     }
@@ -105,6 +117,30 @@ int zsw_step_counter_restore(uint32_t steps, zsw_step_date_t sample_date)
 
     return ret;
 }
+
+#ifdef CONFIG_ZSW_TEST_STEP_RESTORE
+int zsw_step_counter_test_restore(uint32_t steps, zsw_step_date_t sample_date)
+{
+    int32_t offset;
+    int ret = get_restore_offset(steps, sample_date, &offset);
+    if (ret != 0) {
+        return ret;
+    }
+
+    k_mutex_lock(&step_counter_lock, K_FOREVER);
+    ret = zsw_imu_set_step_offset(offset);
+    if (ret == 0) {
+        step_offset = offset;
+        initialized = false;
+    }
+    k_mutex_unlock(&step_counter_lock);
+    if (ret != 0) {
+        return ret;
+    }
+
+    return zsw_step_counter_init();
+}
+#endif
 
 int zsw_step_counter_init(void)
 {
