@@ -19,17 +19,13 @@
 
 #include <stdint.h>
 
-typedef struct {
-    uint16_t year;
-    uint8_t month;
-    uint8_t day;
-} zsw_step_date_t;
+#include "events/step_count_event.h"
 
 /**
  * @brief Restore today's step total before zsw_step_counter_init().
  *
  * The date uses a full year and a one-based month. A sample from another date
- * is ignored and clears the mirrored IMU offset.
+ * is ignored and clears the service offset.
  *
  * @return 0 on success, or a negative errno code.
  */
@@ -42,6 +38,12 @@ int zsw_step_counter_restore(uint32_t steps, zsw_step_date_t sample_date);
  * This test-only hook restarts service initialization with the supplied sample.
  */
 int zsw_step_counter_test_restore(uint32_t steps, zsw_step_date_t sample_date);
+
+/** @brief Simulate a successful reset whose IMU notification was not delivered. */
+int zsw_step_counter_test_sync_reset(void);
+
+/** @brief Simulate a successful daily reset for native tests. */
+int zsw_step_counter_test_daily_reset(void);
 #endif
 
 /** @brief Subscribe to raw IMU step events and publish the restored total. */
