@@ -115,7 +115,7 @@ Key rules:
 | `periodic_event_100ms_chan` | Tick | Timer → Subscribers | 100 ms periodic event |
 | `periodic_event_1s_chan` | Tick | Timer → Subscribers | 1-second periodic event |
 | `periodic_event_10s_chan` | Tick | Timer → Subscribers | 10-second periodic event |
-| `step_count_chan` | Daily step total and reason | Step Counter → Consumers | Restored total and updates derived from raw cumulative IMU step events |
+| `step_count_chan` | Daily step total, reset reason, and optional closed-day sample | Step Counter → Consumers | Restored total and updates derived from raw cumulative IMU step events |
 | `zsw_notification_mgr_chan` | Notification | Notif Mgr → Apps | New notification received |
 | `zsw_notification_mgr_remove_chan` | Notification ID | Notif Mgr → Apps | Notification dismissed/removed |
 | `voice_memo_event_chan` | Voice memo event | Recording Mgr → Apps | Voice memo recorded/deleted/list updated |
@@ -200,10 +200,13 @@ by themselves.
 
 The step counter service owns the daily total: it combines raw cumulative IMU
 step events with the same-day total restored from Fitness history, and publishes
-`RESTORED`, `UPDATE`, and `RESET` events. Fitness owns persistence and restores
-the total before the service starts. Manual and nightly resets are queued by the
-service on the system work queue; the nightly reset uses a re-arming RTC alarm.
-The reset changes the live daily total and is not saved to Fitness history.
+`RESTORED`, `UPDATE`, `RESET`, and `RESET_DAILY` events. Consumers read the
+service channel rather than fetching step counts from the IMU. Fitness owns
+persistence and restores the total before the service starts. Manual and nightly
+resets are queued by the service on the system work queue; the nightly reset uses
+a re-arming RTC alarm and includes the last published total/date for Fitness to
+save as the day's final history sample. Manual resets only change the live daily
+total and do not alter Fitness history.
 
 The Altimeter retains calibration, altitude calculation, charts, and UI. It supplies
 ambient temperature to the counter; sea-level calibration does not count as a climb.

@@ -962,6 +962,24 @@ static int cmd_steps(const struct shell *sh, size_t argc, char **argv)
         }
 
 #ifdef CONFIG_ZSW_TEST_STEP_RESTORE
+        if (strcmp(argv[1], "test-sync-reset") == 0 ||
+            strcmp(argv[1], "test-daily-reset") == 0) {
+            if (argc != 2) {
+                shell_error(sh, "Usage: steps test-sync-reset | test-daily-reset");
+                return -EINVAL;
+            }
+
+            int ret = strcmp(argv[1], "test-sync-reset") == 0 ?
+                      zsw_step_counter_test_sync_reset() : zsw_step_counter_test_daily_reset();
+            if (ret != 0) {
+                shell_error(sh, "Failed to apply test step reset: %d", ret);
+                return ret;
+            }
+
+            shell_print(sh, "Test step reset applied");
+            return 0;
+        }
+
         if (strcmp(argv[1], "restore") == 0) {
             uint32_t steps;
             zsw_step_date_t sample_date;
@@ -1029,8 +1047,19 @@ static int cmd_steps(const struct shell *sh, size_t argc, char **argv)
         reason = "restored";
     } else if (event.reason == ZSW_STEP_COUNT_REASON_RESET) {
         reason = "reset";
+    } else if (event.reason == ZSW_STEP_COUNT_REASON_RESET_DAILY) {
+        reason = "reset_daily";
     }
-    shell_print(sh, "Daily steps: %u (reason=%s)", event.daily_steps, reason);
+
+    if (event.reason == ZSW_STEP_COUNT_REASON_RESET_DAILY) {
+        shell_print(sh, "Daily steps: %u (reason=%s closed_steps=%u closed_date=%04u-%02u-%02u)",
+                    event.daily_steps, reason, event.closed_steps,
+                    (unsigned int)event.closed_date.year,
+                    (unsigned int)event.closed_date.month,
+                    (unsigned int)event.closed_date.day);
+    } else {
+        shell_print(sh, "Daily steps: %u (reason=%s)", event.daily_steps, reason);
+    }
     return 0;
 }
 
