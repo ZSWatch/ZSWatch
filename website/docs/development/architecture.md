@@ -198,16 +198,20 @@ The IMU owns step/activity detection and one-second cumulative step snapshots.
 Snapshots read the existing count, not additional steps, and cannot start an episode
 by themselves.
 
-The step counter service combines raw step events with the same-day total restored
-from Fitness history. It publishes `RESTORED` during startup and `UPDATE` for step
-events. Fitness still owns history and the existing applications have not yet
-migrated from the IMU fetch API.
+The step counter service owns the daily total: it combines raw cumulative IMU
+step events with the same-day total restored from Fitness history, and publishes
+`RESTORED`, `UPDATE`, and `RESET` events. Fitness owns persistence and restores
+the total before the service starts. Manual and nightly resets are queued by the
+service on the system work queue; the nightly reset uses a re-arming RTC alarm.
+The reset changes the live daily total and is not saved to Fitness history.
 
 The Altimeter retains calibration, altitude calculation, charts, and UI. It supplies
 ambient temperature to the counter; sea-level calibration does not count as a climb.
 
-Diagnostics: `steps`, `floors`, `event pressure <hPa>`, and
-`event step <count> [snapshot]`.
+Diagnostics: `steps`, `steps reset`, `floors`, `event pressure <hPa>`,
+`event step <count> [snapshot]`, and `event step reset`. Test builds using
+`boards/test_mode.conf` also enable `steps restore <steps> today` or
+`steps restore <steps> <yyyy> <mm> <dd>` to exercise restore-date handling.
 Add `boards/step_debug.conf` for BMI270 IRQ diagnostics and tracking logs.
 
 ### Heart Rate Manager

@@ -35,12 +35,21 @@ typedef struct {
  */
 int zsw_step_counter_restore(uint32_t steps, zsw_step_date_t sample_date);
 
+#ifdef CONFIG_ZSW_TEST_STEP_RESTORE
+/**
+ * @brief Re-evaluate and publish a restore result for native tests.
+ *
+ * This test-only hook restarts service initialization with the supplied sample.
+ */
+int zsw_step_counter_test_restore(uint32_t steps, zsw_step_date_t sample_date);
+#endif
+
 /** @brief Subscribe to raw IMU step events and publish the restored total. */
 int zsw_step_counter_init(void);
 
 /**
- * @brief Synchronize service state after a legacy caller resets the IMU.
+ * @brief Queue a hardware step counter reset on the system work queue.
  *
- * This bridge remains until reset ownership moves to the step counter service.
+ * @return 0 when the reset work was queued, or a negative errno code.
  */
-int zsw_step_counter_legacy_reset(void);
+int zsw_step_counter_reset(void);
