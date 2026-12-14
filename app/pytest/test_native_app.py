@@ -360,8 +360,14 @@ class TestNativeFloorCounter:
 
         self._command(sim, "event time 23 59 58", r"Injected time: 23:59:58")
         self._wait_for_counts(sim, (0, 0), timeout=5)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            logs = sim.get_logs()
+            if logs.count("IMU step counter reset failed") >= 1:
+                break
+            assert not sim.has_crash(), logs
+            time.sleep(0.1)
         logs = sim.get_logs()
-        assert logs.count("Daily step reset alarm triggered") == 1, logs
         # native_sim has no BMI270, so the reset fails and must keep the daily total.
         assert "IMU step counter reset failed" in logs, logs
         assert int(self._steps_count(sim).group(1)) == 140
@@ -369,8 +375,6 @@ class TestNativeFloorCounter:
         # Allow the callback's delayed re-registration to cross midnight.
         time.sleep(5)
         assert self._counts(sim) == (0, 0)
-        logs = sim.get_logs()
-        assert logs.count("Daily step reset alarm triggered") == 1, logs
 
         self._steps(sim, 140)
         self._pressure(sim, 1000)
@@ -385,6 +389,17 @@ class TestNativeFloorCounter:
 
         self._command(sim, "event time 23 59 58", r"Injected time: 23:59:58")
         self._wait_for_counts(sim, (0, 0), timeout=5)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            logs = sim.get_logs()
+            if logs.count("IMU step counter reset failed") >= 2:
+                break
+            assert not sim.has_crash(), logs
+            time.sleep(0.1)
+        logs = sim.get_logs()
+        # native_sim has no BMI270, so the reset fails and must keep the daily total.
+        assert logs.count("IMU step counter reset failed") >= 2, logs
+        assert int(self._steps_count(sim).group(1)) == 180
 
 
 # ── BLE tests ────────────────────────────────────────────────

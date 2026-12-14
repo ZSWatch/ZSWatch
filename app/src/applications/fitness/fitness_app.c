@@ -24,14 +24,11 @@
 #include "sensors/zsw_imu.h"
 #include "sensors/zsw_step_counter.h"
 #include "zsw_clock.h"
-#include "zsw_alarm.h"
 #include "history/zsw_history.h"
 #include "ui/zsw_ui.h"
-#include "zsw_clock.h"
 
 LOG_MODULE_REGISTER(fitness_app, LOG_LEVEL_INF);
 
-#define STEP_RESET_COUNTER_INTERVAL_S   50
 #define DAYS_IN_WEEK                    7
 
 #define SETTING_FITNESS_HIST_KEY    "fitness/step/hist"
@@ -75,36 +72,6 @@ static zsw_history_t fitness_history_context;
 static zsw_step_sample_t samples[MAX_SAMPLES];
 
 K_WORK_DELAYABLE_DEFINE(sample_step_work, step_sample_work);
-
-static void step_work_polling_callback(struct k_work *work);
-K_WORK_DELAYABLE_DEFINE(step_work, step_work_polling_callback);
-
-static void reset_steps_if_needed(void)
-{
-    int ret = zsw_step_counter_reset();
-    if (ret != 0) {
-        LOG_ERR("Failed to queue step counter reset: %d", ret);
-    }
-}
-
-#ifdef CONFIG_RTC
-static void step_work_alarm_callback(void *user_data)
-{
-    LOG_INF("Daily step reset alarm triggered");
-    reset_steps_if_needed();
-}
-#endif
-
-static void step_work_polling_callback(struct k_work *work)
-{
-    zsw_timeval_t time;
-    zsw_clock_get_time(&time);
-
-    if ((time.tm.tm_hour == 23) && (time.tm.tm_min == 59)) {
-        reset_steps_if_needed();
-    }
-    k_work_reschedule(&step_work, K_SECONDS(STEP_RESET_COUNTER_INTERVAL_S));
-}
 
 static void timeval_to_minimal_timeval(zsw_timeval_t *time, minimal_zsw_timeval_t *minimal_time)
 {
@@ -221,25 +188,6 @@ static int fitness_app_add(void)
     zsw_timeval_t time;
     int next_sample_seconds = 0;
     zsw_app_manager_add_application(&app);
-
-#ifdef CONFIG_RTC
-    if (zsw_clock_rtc_available()) {
-        struct rtc_time expiry_time = {
-            .tm_hour = 23,
-            .tm_min = 59,
-            .tm_sec = 59
-        };
-        int ret = zsw_alarm_add(expiry_time, step_work_alarm_callback, NULL);
-        if (ret < 0) {
-            LOG_WRN("Failed to add step reset alarm (err %d), using polling fallback", ret);
-            k_work_reschedule(&step_work, K_SECONDS(STEP_RESET_COUNTER_INTERVAL_S));
-        }
-    } else {
-        k_work_reschedule(&step_work, K_SECONDS(STEP_RESET_COUNTER_INTERVAL_S));
-    }
-#else
-    k_work_reschedule(&step_work, K_SECONDS(STEP_RESET_COUNTER_INTERVAL_S));
-#endif
 
     zsw_history_init(&fitness_history_context, MAX_SAMPLES, sizeof(zsw_step_sample_t), samples, SETTING_FITNESS_HIST_KEY);
 
