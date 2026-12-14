@@ -832,8 +832,26 @@ static int cmd_event_pressure(const struct shell *sh, size_t argc, char **argv)
 static int cmd_event_step(const struct shell *sh, size_t argc, char **argv)
 {
     if (argc < 2) {
-        shell_error(sh, "Usage: event step <cumulative_count> [snapshot]");
+        shell_error(sh, "Usage: event step <cumulative_count> [snapshot] | event step reset");
         return -EINVAL;
+    }
+
+    if (strcmp(argv[1], "reset") == 0) {
+        if (argc > 2) {
+            shell_error(sh, "Usage: event step reset");
+            return -EINVAL;
+        }
+        // Simulates a successful hardware reset; it does not touch the sensor.
+        struct accel_event reset_evt = {
+            .data.type = ZSW_IMU_EVT_TYPE_STEP_RESET,
+        };
+        int ret = zbus_chan_pub(&accel_data_chan, &reset_evt, K_MSEC(100));
+        if (ret != 0) {
+            shell_error(sh, "Failed to publish step reset: %d", ret);
+            return ret;
+        }
+        shell_print(sh, "Injected step reset");
+        return 0;
     }
 
     char *end;
@@ -935,7 +953,12 @@ static int cmd_steps(const struct shell *sh, size_t argc, char **argv)
         return ret;
     }
 
-    const char *reason = event.reason == ZSW_STEP_COUNT_REASON_RESTORED ? "restored" : "update";
+    const char *reason = "update";
+    if (event.reason == ZSW_STEP_COUNT_REASON_RESTORED) {
+        reason = "restored";
+    } else if (event.reason == ZSW_STEP_COUNT_REASON_RESET) {
+        reason = "reset";
+    }
     shell_print(sh, "Daily steps: %u (reason=%s)", event.daily_steps, reason);
     return 0;
 }
@@ -1030,7 +1053,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(sub_event,
                                              cmd_event_battery, 2, 1),
                                SHELL_CMD_ARG(pressure, NULL, "Inject pressure event: event pressure <hPa> [temp_C]",
                                              cmd_event_pressure, 2, 1),
-                               SHELL_CMD_ARG(step, NULL, "Inject cumulative steps: event step <count> [snapshot]",
+                               SHELL_CMD_ARG(step, NULL,
+                                             "Inject cumulative steps: event step <count> [snapshot] | event step reset",
                                              cmd_event_step, 2, 1),
                                SHELL_CMD_ARG(weather, NULL,
                                              "Inject weather: event weather <code> <temp_C> [wind_kmh] [wind_dir_deg] [humidity]",

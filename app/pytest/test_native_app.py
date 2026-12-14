@@ -221,7 +221,7 @@ class TestNativeFloorCounter:
         return int(match[1]), int(match[2])
 
     def _steps_count(self, sim):
-        return self._command(sim, "steps", r"Daily steps: (\d+) \(reason=(restored|update)\)")
+        return self._command(sim, "steps", r"Daily steps: (\d+) \(reason=(restored|update|reset)\)")
 
     def _wait_for_counts(self, sim, expected, timeout=3):
         deadline = time.monotonic() + timeout
@@ -243,6 +243,18 @@ class TestNativeFloorCounter:
 
         self._steps(sim, 125, snapshot=True)
         assert int(self._steps_count(sim).group(1)) == baseline + 125
+
+    def test_step_reset_event_clears_daily_total(self, sim):
+        self._steps(sim, 100)
+        assert int(self._steps_count(sim).group(1)) >= 100
+
+        self._command(sim, "event step reset", r"Injected step reset")
+        reset = self._steps_count(sim)
+        assert (int(reset.group(1)), reset.group(2)) == (0, "reset")
+
+        self._steps(sim, 30)
+        updated = self._steps_count(sim)
+        assert (int(updated.group(1)), updated.group(2)) == (30, "update")
 
     def test_default_enabled_starts_idle_without_fast_requests(self, sim):
         deadline = time.monotonic() + 3
