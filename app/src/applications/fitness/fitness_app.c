@@ -21,8 +21,6 @@
 
 #include "fitness_ui.h"
 #include "managers/zsw_app_manager.h"
-#include "zephyr/zbus/zbus.h"
-#include "events/accel_event.h"
 #include "sensors/zsw_imu.h"
 #include "sensors/zsw_step_counter.h"
 #include "zsw_clock.h"
@@ -78,24 +76,15 @@ static zsw_step_sample_t samples[MAX_SAMPLES];
 
 K_WORK_DELAYABLE_DEFINE(sample_step_work, step_sample_work);
 
-ZBUS_CHAN_DECLARE(accel_data_chan);
-
 static void step_work_polling_callback(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(step_work, step_work_polling_callback);
 
 static void reset_steps_if_needed(void)
 {
-    struct accel_event evt = {
-        .data.type = ZSW_IMU_EVT_TYPE_STEP,
-        .data.data.step.count = 0
-    };
-    LOG_DBG("Reset step counter");
-    int ret = zsw_imu_reset_step_count();
+    int ret = zsw_step_counter_reset();
     if (ret != 0) {
-        LOG_WRN("IMU step counter reset failed: %d", ret);
-        return;
+        LOG_ERR("Failed to queue step counter reset: %d", ret);
     }
-    zbus_chan_pub(&accel_data_chan, &evt, K_MSEC(250));
 }
 
 #ifdef CONFIG_RTC
