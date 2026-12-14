@@ -539,16 +539,6 @@ int zsw_imu_set_step_offset(int starting_step_offset)
     return 0;
 }
 
-int zsw_imu_get_step_offset(int *offset)
-{
-    if (offset == NULL) {
-        return -EINVAL;
-    }
-
-    *offset = (int)atomic_get(&step_offset);
-    return 0;
-}
-
 int zsw_imu_reset_step_count(void)
 {
     struct sensor_value value;
@@ -573,6 +563,15 @@ int zsw_imu_reset_step_count(void)
     zsw_imu_step_debug_reset_end(true);
 #endif
     atomic_set(&step_offset, 0);
+
+    struct accel_event event = {
+        .data.type = ZSW_IMU_EVT_TYPE_STEP_RESET,
+        .data.data.step.count = 0,
+    };
+    int ret = zbus_chan_pub(&accel_data_chan, &event, K_MSEC(250));
+    if (ret != 0) {
+        LOG_ERR("Step reset publication failed: %d", ret);
+    }
 
     return 0;
 }

@@ -480,11 +480,6 @@ static void on_reset_steps_changed(lv_setting_value_t value, bool final)
         int ret = zsw_imu_reset_step_count();
         if (ret != 0) {
             LOG_ERR("IMU step counter reset failed: %d", ret);
-            return;
-        }
-        ret = zsw_step_counter_legacy_reset();
-        if (ret != 0) {
-            LOG_ERR("Step counter synchronization failed: %d", ret);
         }
     }
 }

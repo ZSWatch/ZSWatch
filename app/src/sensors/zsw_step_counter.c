@@ -112,33 +112,30 @@ int zsw_step_counter_init(void)
     return 0;
 }
 
-int zsw_step_counter_legacy_reset(void)
+static void on_step_reset(void)
 {
     k_mutex_lock(&step_counter_lock, K_FOREVER);
-    int imu_offset;
-    int ret = zsw_imu_get_step_offset(&imu_offset);
-    if (ret != 0) {
-        k_mutex_unlock(&step_counter_lock);
-        LOG_ERR("Failed to read IMU step offset after legacy reset: %d", ret);
-        return ret;
-    }
-
-    step_offset = imu_offset;
-    if (initialized && imu_offset == 0) {
-        ret = publish_steps(0, ZSW_STEP_COUNT_REASON_UPDATE);
+    step_offset = 0;
+    zsw_imu_set_step_offset(0);
+    int ret = 0;
+    if (initialized) {
+        ret = publish_steps(0, ZSW_STEP_COUNT_REASON_RESET);
     }
     k_mutex_unlock(&step_counter_lock);
 
     if (ret != 0) {
-        LOG_ERR("Failed to synchronize step counter after legacy reset: %d", ret);
+        LOG_ERR("Failed to publish step reset: %d", ret);
     }
-    return ret;
 }
 
 static void on_accel_event(const struct zbus_channel *chan)
 {
     const struct accel_event *event = zbus_chan_const_msg(chan);
 
+    if (event->data.type == ZSW_IMU_EVT_TYPE_STEP_RESET) {
+        on_step_reset();
+        return;
+    }
     if (event->data.type != ZSW_IMU_EVT_TYPE_STEP &&
         event->data.type != ZSW_IMU_EVT_TYPE_STEP_SNAPSHOT) {
         return;

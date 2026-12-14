@@ -37,10 +37,3 @@ int zsw_step_counter_restore(uint32_t steps, zsw_step_date_t sample_date);
 
 /** @brief Subscribe to raw IMU step events and publish the restored total. */
 int zsw_step_counter_init(void);
-
-/**
- * @brief Synchronize service state after a legacy caller resets the IMU.
- *
- * This bridge remains until reset ownership moves to the step counter service.
- */
-int zsw_step_counter_legacy_reset(void);

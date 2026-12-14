@@ -95,10 +95,6 @@ static void reset_steps_if_needed(void)
         LOG_WRN("IMU step counter reset failed: %d", ret);
         return;
     }
-    ret = zsw_step_counter_legacy_reset();
-    if (ret != 0) {
-        LOG_ERR("Step counter synchronization failed: %d", ret);
-    }
     zbus_chan_pub(&accel_data_chan, &evt, K_MSEC(250));
 }
 

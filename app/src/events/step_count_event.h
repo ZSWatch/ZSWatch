@@ -22,6 +22,7 @@
 typedef enum {
     ZSW_STEP_COUNT_REASON_RESTORED,
     ZSW_STEP_COUNT_REASON_UPDATE,
+    ZSW_STEP_COUNT_REASON_RESET,
 } zsw_step_count_reason_t;
 
 typedef struct {
