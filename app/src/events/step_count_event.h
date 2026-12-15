@@ -19,13 +19,23 @@
 
 #include <stdint.h>
 
+typedef struct {
+    uint16_t year;
+    uint8_t month;
+    uint8_t day;
+} zsw_step_date_t;
+
 typedef enum {
     ZSW_STEP_COUNT_REASON_RESTORED,
     ZSW_STEP_COUNT_REASON_UPDATE,
     ZSW_STEP_COUNT_REASON_RESET,
+    ZSW_STEP_COUNT_REASON_RESET_DAILY,
 } zsw_step_count_reason_t;
 
 typedef struct {
     uint32_t daily_steps;
     zsw_step_count_reason_t reason;
+    /* Valid only for ZSW_STEP_COUNT_REASON_RESET_DAILY. */
+    uint32_t closed_steps;
+    zsw_step_date_t closed_date;
 } zsw_step_count_event_t;

@@ -221,7 +221,12 @@ class TestNativeFloorCounter:
         return int(match[1]), int(match[2])
 
     def _steps_count(self, sim):
-        return self._command(sim, "steps", r"Daily steps: (\d+) \(reason=(restored|update|reset)\)")
+        return self._command(
+            sim,
+            "steps",
+            r"Daily steps: (\d+) \(reason=(restored|update|reset|reset_daily)"
+            r"(?: closed_steps=(\d+) closed_date=(\d{4}-\d{2}-\d{2}))?\)",
+        )
 
     def _wait_for_counts(self, sim, expected, timeout=3):
         deadline = time.monotonic() + timeout
@@ -255,6 +260,31 @@ class TestNativeFloorCounter:
         self._steps(sim, 30)
         updated = self._steps_count(sim)
         assert (int(updated.group(1)), updated.group(2)) == (30, "update")
+
+    def test_reset_sync_without_notification_clears_daily_total(self, sim):
+        self._command(sim, "steps restore 250 today", r"Step restore applied")
+        self._steps(sim, 10)
+        assert int(self._steps_count(sim).group(1)) == 260
+
+        self._command(sim, "steps test-sync-reset", r"Test step reset applied")
+        reset = self._steps_count(sim)
+        assert (int(reset.group(1)), reset.group(2)) == (0, "reset")
+
+        self._command(sim, "event step reset", r"Injected step reset")
+        reset_again = self._steps_count(sim)
+        assert (int(reset_again.group(1)), reset_again.group(2)) == (0, "reset")
+
+    def test_daily_reset_publishes_closed_day_sample(self, sim):
+        self._command(sim, "steps restore 300 today", r"Step restore applied")
+        self._steps(sim, 25)
+
+        self._command(sim, "steps test-daily-reset", r"Test step reset applied")
+        reset = self._steps_count(sim)
+        assert (int(reset.group(1)), reset.group(2), int(reset.group(3))) == (0, "reset_daily", 325)
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", reset.group(4))
+
+        self._steps(sim, 5)
+        assert int(self._steps_count(sim).group(1)) == 5
 
     def test_step_reset_request_is_queued(self, sim):
         self._command(sim, "steps reset", r"Step counter reset queued")

@@ -29,6 +29,7 @@
 #include "ble/ble_comm.h"
 #include "ble/gadgetbridge/ble_gadgetbridge.h"
 #include "events/battery_event.h"
+#include "events/step_count_event.h"
 #include "managers/zsw_power_manager.h"
 #include "events/zsw_notification_event.h"
 #include "sensors/zsw_imu.h"
@@ -44,6 +45,7 @@ static void zbus_notification_remove_callback(const struct zbus_channel *chan);
 static void handle_delayed_send_status(struct k_work *item);
 
 ZBUS_CHAN_DECLARE(battery_sample_data_chan);
+ZBUS_CHAN_DECLARE(step_count_chan);
 ZBUS_CHAN_DECLARE(zsw_notification_mgr_remove_chan);
 ZBUS_LISTENER_DEFINE(zsw_phone_app_publisher_battery_event, zbus_send_status_data_callback);
 ZBUS_LISTENER_DEFINE(zsw_phone_app_publisher_notification_remove_event, zbus_notification_remove_callback);
@@ -69,9 +71,15 @@ BT_CONN_CB_DEFINE(conn_callbacks) = {
 static void send_activity_data(uint16_t heart_rate)
 {
     uint32_t steps = 0;
+    zsw_step_count_event_t step_count;
     zsw_imu_data_step_activity_t step_activity = ZSW_IMU_EVT_STEP_ACTIVITY_UNKNOWN;
 
-    zsw_imu_fetch_num_steps(&steps);
+    int ret = zbus_chan_read(&step_count_chan, &step_count, K_MSEC(100));
+    if (ret == 0) {
+        steps = step_count.daily_steps;
+    } else {
+        LOG_WRN("Failed to read current step count: %d", ret);
+    }
     zsw_imu_fetch_step_activity(&step_activity);
 
     ble_gadgetbridge_send_activity_data(heart_rate, steps, step_activity,

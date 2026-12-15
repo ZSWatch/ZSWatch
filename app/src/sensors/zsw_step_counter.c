@@ -43,6 +43,8 @@ ZBUS_CHAN_DECLARE(step_count_chan);
 
 static void on_accel_event(const struct zbus_channel *chan);
 static void reset_work_handler(struct k_work *work);
+static void daily_reset_work_handler(struct k_work *work);
+static void reset_step_count(zsw_step_count_reason_t reason);
 #ifdef CONFIG_RTC_ALARM
 static void schedule_daily_reset_alarm(void);
 static void daily_reset_alarm_callback(void *user_data);
@@ -54,21 +56,28 @@ ZBUS_CHAN_ADD_OBS(accel_data_chan, step_counter_accel_listener, 2);
 
 static K_MUTEX_DEFINE(step_counter_lock);
 K_WORK_DEFINE(step_counter_reset_work, reset_work_handler);
+K_WORK_DEFINE(step_counter_daily_reset_work, daily_reset_work_handler);
 #ifdef CONFIG_RTC_ALARM
 K_WORK_DELAYABLE_DEFINE(step_counter_daily_reset_schedule_retry_work, daily_reset_schedule_retry_handler);
 static int daily_reset_alarm_id = -1;
 #endif
 static int32_t step_offset;
+static uint32_t last_published_steps;
+static bool reset_work_active;
+static bool reset_event_applied;
+static zsw_step_count_reason_t pending_reset_reason;
+static uint32_t pending_closed_steps;
+static zsw_step_date_t pending_closed_date;
 static bool initialized;
 
-static int publish_steps(uint32_t steps, zsw_step_count_reason_t reason)
+static int publish_event(const zsw_step_count_event_t *event)
 {
-    const zsw_step_count_event_t event = {
-        .daily_steps = steps,
-        .reason = reason,
-    };
+    int ret = zbus_chan_pub(&step_count_chan, event, K_MSEC(100));
+    if (ret == 0) {
+        last_published_steps = event->daily_steps;
+    }
 
-    return zbus_chan_pub(&step_count_chan, &event, K_MSEC(100));
+    return ret;
 }
 
 static int get_restore_offset(uint32_t steps, zsw_step_date_t sample_date, int32_t *offset)
@@ -109,13 +118,10 @@ int zsw_step_counter_restore(uint32_t steps, zsw_step_date_t sample_date)
         return -EALREADY;
     }
 
-    ret = zsw_imu_set_step_offset(offset);
-    if (ret == 0) {
-        step_offset = offset;
-    }
+    step_offset = offset;
     k_mutex_unlock(&step_counter_lock);
 
-    return ret;
+    return 0;
 }
 
 #ifdef CONFIG_ZSW_TEST_STEP_RESTORE
@@ -128,17 +134,68 @@ int zsw_step_counter_test_restore(uint32_t steps, zsw_step_date_t sample_date)
     }
 
     k_mutex_lock(&step_counter_lock, K_FOREVER);
-    ret = zsw_imu_set_step_offset(offset);
-    if (ret == 0) {
-        step_offset = offset;
-        initialized = false;
-    }
+    step_offset = offset;
+    initialized = false;
     k_mutex_unlock(&step_counter_lock);
-    if (ret != 0) {
-        return ret;
-    }
 
     return zsw_step_counter_init();
+}
+#endif
+
+static int apply_reset_locked(zsw_step_count_reason_t reason, uint32_t closed_steps,
+                              zsw_step_date_t closed_date)
+{
+    step_offset = 0;
+    if (!initialized) {
+        return 0;
+    }
+
+    const zsw_step_count_event_t event = {
+        .daily_steps = 0,
+        .reason = reason,
+        .closed_steps = closed_steps,
+        .closed_date = closed_date,
+    };
+    return publish_event(&event);
+}
+
+#ifdef CONFIG_ZSW_TEST_STEP_RESTORE
+static int apply_test_reset(zsw_step_count_reason_t reason)
+{
+    zsw_step_date_t closed_date = {0};
+    uint32_t closed_steps = 0;
+
+    if (reason == ZSW_STEP_COUNT_REASON_RESET_DAILY) {
+        zsw_timeval_t now;
+        zsw_clock_get_time(&now);
+        closed_date = (zsw_step_date_t) {
+            .year = (uint16_t)now.tm.tm_year,
+            .month = (uint8_t)(now.tm.tm_mon + 1),
+            .day = (uint8_t)now.tm.tm_mday,
+        };
+    }
+
+    k_mutex_lock(&step_counter_lock, K_FOREVER);
+    if (reason == ZSW_STEP_COUNT_REASON_RESET_DAILY) {
+        closed_steps = last_published_steps;
+    }
+    int ret = apply_reset_locked(reason, closed_steps, closed_date);
+    k_mutex_unlock(&step_counter_lock);
+
+    if (ret != 0) {
+        LOG_ERR("Failed to publish test step reset: %d", ret);
+    }
+    return ret;
+}
+
+int zsw_step_counter_test_sync_reset(void)
+{
+    return apply_test_reset(ZSW_STEP_COUNT_REASON_RESET);
+}
+
+int zsw_step_counter_test_daily_reset(void)
+{
+    return apply_test_reset(ZSW_STEP_COUNT_REASON_RESET_DAILY);
 }
 #endif
 
@@ -151,7 +208,11 @@ int zsw_step_counter_init(void)
     }
 
     uint32_t restored_steps = (uint32_t)step_offset;
-    int ret = publish_steps(restored_steps, ZSW_STEP_COUNT_REASON_RESTORED);
+    const zsw_step_count_event_t event = {
+        .daily_steps = restored_steps,
+        .reason = ZSW_STEP_COUNT_REASON_RESTORED,
+    };
+    int ret = publish_event(&event);
     if (ret == 0) {
         initialized = true;
     }
@@ -190,11 +251,55 @@ int zsw_step_counter_reset(void)
 static void reset_work_handler(struct k_work *work)
 {
     ARG_UNUSED(work);
+    reset_step_count(ZSW_STEP_COUNT_REASON_RESET);
+}
+
+static void daily_reset_work_handler(struct k_work *work)
+{
+    ARG_UNUSED(work);
+    reset_step_count(ZSW_STEP_COUNT_REASON_RESET_DAILY);
+}
+
+static void reset_step_count(zsw_step_count_reason_t reason)
+{
+    zsw_step_date_t closed_date = {0};
+    uint32_t closed_steps;
+
+    if (reason == ZSW_STEP_COUNT_REASON_RESET_DAILY) {
+        zsw_timeval_t now;
+        zsw_clock_get_time(&now);
+        closed_date = (zsw_step_date_t) {
+            .year = (uint16_t)now.tm.tm_year,
+            .month = (uint8_t)(now.tm.tm_mon + 1),
+            .day = (uint8_t)now.tm.tm_mday,
+        };
+    }
+
+    k_mutex_lock(&step_counter_lock, K_FOREVER);
+    reset_work_active = true;
+    reset_event_applied = false;
+    pending_reset_reason = reason;
+    pending_closed_steps = last_published_steps;
+    pending_closed_date = closed_date;
+    closed_steps = pending_closed_steps;
+    k_mutex_unlock(&step_counter_lock);
 
     int ret = zsw_imu_reset_step_count();
     if (ret != 0) {
         LOG_ERR("IMU step counter reset failed: %d", ret);
     }
+
+    k_mutex_lock(&step_counter_lock, K_FOREVER);
+    if (ret == 0 && !reset_event_applied) {
+        int publish_ret = apply_reset_locked(reason, closed_steps, closed_date);
+        if (publish_ret != 0) {
+            LOG_ERR("Failed to synchronize step counter reset: %d", publish_ret);
+        } else {
+            reset_event_applied = true;
+        }
+    }
+    reset_work_active = false;
+    k_mutex_unlock(&step_counter_lock);
 }
 
 #ifdef CONFIG_RTC_ALARM
@@ -230,8 +335,8 @@ static void daily_reset_alarm_callback(void *user_data)
     daily_reset_alarm_id = -1;
 
     LOG_INF("Daily step reset alarm triggered");
-    int ret = zsw_step_counter_reset();
-    if (ret != 0) {
+    int ret = k_work_submit(&step_counter_daily_reset_work);
+    if (ret < 0) {
         LOG_ERR("Failed to queue daily step reset: %d", ret);
     }
 
@@ -251,11 +356,18 @@ static void daily_reset_schedule_retry_handler(struct k_work *work)
 static void on_step_reset(void)
 {
     k_mutex_lock(&step_counter_lock, K_FOREVER);
-    step_offset = 0;
-    zsw_imu_set_step_offset(0);
-    int ret = 0;
-    if (initialized) {
-        ret = publish_steps(0, ZSW_STEP_COUNT_REASON_RESET);
+    zsw_step_count_reason_t reason = ZSW_STEP_COUNT_REASON_RESET;
+    uint32_t closed_steps = 0;
+    zsw_step_date_t closed_date = {0};
+    if (reset_work_active) {
+        reason = pending_reset_reason;
+        closed_steps = pending_closed_steps;
+        closed_date = pending_closed_date;
+    }
+
+    int ret = apply_reset_locked(reason, closed_steps, closed_date);
+    if (ret == 0 && reset_work_active) {
+        reset_event_applied = true;
     }
     k_mutex_unlock(&step_counter_lock);
 
@@ -292,7 +404,11 @@ static void on_accel_event(const struct zbus_channel *chan)
         return;
     }
 
-    int ret = publish_steps((uint32_t)daily_steps, ZSW_STEP_COUNT_REASON_UPDATE);
+    const zsw_step_count_event_t update = {
+        .daily_steps = (uint32_t)daily_steps,
+        .reason = ZSW_STEP_COUNT_REASON_UPDATE,
+    };
+    int ret = publish_event(&update);
     if (ret != 0) {
         LOG_ERR("Failed to publish step count: %d", ret);
     }
