@@ -59,6 +59,12 @@ typedef struct {
  */
 int zsw_alarm_add(struct rtc_time expiry_time, alarm_cb callback, void *user_data);
 
+/* Like zsw_alarm_add(), but returns the resolved RTC expiry time in scheduled_time, if non-NULL.
+ * Register on the system work queue if the callback needs to read this output.
+ */
+int zsw_alarm_add_with_expiry(struct rtc_time expiry_time, alarm_cb callback, void *user_data,
+                              struct rtc_time *scheduled_time);
+
 /* Adds a new timer alarm.
  *
  * Parameters:

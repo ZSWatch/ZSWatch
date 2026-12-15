@@ -204,9 +204,11 @@ step events with the same-day total restored from Fitness history, and publishes
 service channel rather than fetching step counts from the IMU. Fitness owns
 persistence and restores the total before the service starts. Manual and nightly
 resets are queued by the service on the system work queue; the nightly reset uses
-a re-arming RTC alarm and includes the last published total/date for Fitness to
-save as the day's final history sample. Manual resets only change the live daily
-total and do not alter Fitness history.
+a re-arming RTC alarm. Its event includes the last published total and the
+alarm's scheduled calendar date, even if the reset runs after midnight. Fitness
+saves that total as the day's final history sample. When opened, Fitness shows
+the previous six calendar days from history and today's live count. Manual
+resets only change the live daily total and do not alter Fitness history.
 
 The Altimeter retains calibration, altitude calculation, charts, and UI. It supplies
 ambient temperature to the counter; sea-level calibration does not count as a climb.
