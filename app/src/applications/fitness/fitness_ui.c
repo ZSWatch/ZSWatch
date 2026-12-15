@@ -19,13 +19,14 @@
 #include "ui/zsw_ui.h"
 #include <lvgl.h>
 #include <assert.h>
+#include <zephyr/sys/util.h>
 
 static lv_obj_t *root_page = NULL;
 static lv_obj_t *ui_step_progress_label = NULL;
 static lv_obj_t *ui_weekly_chart = NULL;
 static lv_obj_t *ui_step_goal_arc = NULL;
 static lv_chart_series_t *ui_weekly_chart_series_1 = NULL;
-static char **chart_bar_names = NULL;
+static const char *const *chart_bar_names;
 
 static void event_cb(lv_event_t *e)
 {
@@ -34,7 +35,7 @@ static void event_cb(lv_event_t *e)
 
     if (code == LV_EVENT_VALUE_CHANGED) {
         lv_obj_invalidate(chart);
-    } else if (code == LV_EVENT_DRAW_POST_END) {
+    } else if (code == LV_EVENT_DRAW_POST_END && chart_bar_names != NULL) {
         lv_layer_t *draw_layer = lv_event_get_layer(e);
         if (!draw_layer) {
             return;
@@ -50,15 +51,12 @@ static void event_cb(lv_event_t *e)
             lv_point_t p;
             lv_chart_get_point_pos_by_id(chart, ser, id, &p);
 
-            char buf[16];
-            lv_snprintf(buf, sizeof(buf), "%s", chart_bar_names[id]);
-
             // Draw the day of week above each bar
             lv_draw_label_dsc_t draw_label_dsc;
             lv_draw_label_dsc_init(&draw_label_dsc);
             draw_label_dsc.color = zsw_color_red();
             draw_label_dsc.align = LV_TEXT_ALIGN_CENTER;
-            draw_label_dsc.text = buf;
+            draw_label_dsc.text = chart_bar_names[id];
             draw_label_dsc.font = &lv_font_montserrat_12;
 
             lv_area_t a;
@@ -145,7 +143,7 @@ static void create_step_chart(lv_obj_t *ui_root_container, uint16_t max_samples)
     lv_obj_set_y(ui_weekly_chart, 10);
     lv_obj_set_align(ui_weekly_chart, LV_ALIGN_CENTER);
     lv_chart_set_type(ui_weekly_chart, LV_CHART_TYPE_BAR);
-    lv_chart_set_point_count(ui_weekly_chart, 7);
+    lv_chart_set_point_count(ui_weekly_chart, max_samples);
     lv_chart_set_range(ui_weekly_chart, LV_CHART_AXIS_PRIMARY_Y, 0, 12000);
     lv_chart_set_range(ui_weekly_chart, LV_CHART_AXIS_SECONDARY_Y, 0, 0);
     lv_chart_set_div_line_count(ui_weekly_chart, 0, 0);
@@ -228,29 +226,29 @@ void fitness_ui_show(lv_obj_t *root, uint16_t max_samples)
     create_step_chart(root_page, max_samples);
 }
 
-void fitness_ui_set_weekly_steps(uint16_t *samples, char **weekday_names, uint16_t num_samples)
+void fitness_ui_set_step_history(const uint32_t *samples, const char *const *weekday_names, uint16_t num_samples)
 {
     assert(ui_weekly_chart_series_1 != NULL);
 
     chart_bar_names = weekday_names;
 
     for (int i = 0; i < num_samples; i++) {
-        lv_chart_set_next_value(ui_weekly_chart, ui_weekly_chart_series_1, samples[i]);
+        lv_chart_set_value_by_id(ui_weekly_chart, ui_weekly_chart_series_1, i, MIN(samples[i], INT32_MAX));
     }
-    lv_label_set_text_fmt(ui_step_progress_label, "%d / %d", samples[num_samples - 1], 10000);
-    lv_obj_set_style_text_align(ui_step_progress_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_arc_set_value(ui_step_goal_arc, samples[num_samples - 1]);
 }
 
 void fitness_ui_set_daily_steps(uint32_t steps)
 {
-    lv_label_set_text_fmt(ui_step_progress_label, "%d / %d", steps, 10000);
+    uint32_t today = lv_chart_get_point_count(ui_weekly_chart) - 1;
+    lv_chart_set_value_by_id(ui_weekly_chart, ui_weekly_chart_series_1, today, MIN(steps, INT32_MAX));
+    lv_label_set_text_fmt(ui_step_progress_label, "%" PRIu32 " / 10000", steps);
     lv_obj_set_style_text_align(ui_step_progress_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_arc_set_value(ui_step_goal_arc, steps);
+    lv_arc_set_value(ui_step_goal_arc, MIN(steps, 10000));
 }
 
 void fitness_ui_remove(void)
 {
     lv_obj_del(root_page);
     root_page = NULL;
+    chart_bar_names = NULL;
 }

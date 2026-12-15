@@ -35,8 +35,7 @@ LOG_MODULE_REGISTER(fitness_app, LOG_LEVEL_INF);
 
 #define SETTING_FITNESS_HIST_KEY    "fitness/step/hist"
 #define SAMPLE_INTERVAL_MIN         60
-#define SAMPLE_INTERVAL_MS          (SAMPLE_INTERVAL_MIN * 60 * 1000)
-#define MAX_SAMPLES                 (7 * 24) // One week of hourly samples
+#define MAX_SAMPLES                 (7 * 24) // Shared by hourly and closed-day samples
 
 typedef struct minimal_zsw_timeval {
     // Same structure as zsw_timeval_t, but with smaller types and without tm_isdst and nanoseconds
@@ -97,14 +96,16 @@ static void timeval_to_minimal_timeval(zsw_timeval_t *time, minimal_zsw_timeval_
     minimal_time->tm_yday = time->tm.tm_yday;
 }
 
-static void save_step_sample(const zsw_step_sample_t *sample)
+static int save_step_sample(const zsw_step_sample_t *sample)
 {
     k_mutex_lock(&fitness_history_lock, K_FOREVER);
     zsw_history_add(&fitness_history_context, sample);
-    if (zsw_history_save(&fitness_history_context)) {
+    int ret = zsw_history_save(&fitness_history_context);
+    if (ret != 0) {
         LOG_ERR("Error during saving of step samples!");
     }
     k_mutex_unlock(&fitness_history_lock);
+    return ret;
 }
 
 static void step_count_listener(const struct zbus_channel *chan)
@@ -158,8 +159,8 @@ static void save_closed_day_work(struct k_work *work)
 
     zsw_step_sample_t sample = {
         .time = {
-            .tm_sec = 0,
-            .tm_min = 0,
+            .tm_sec = 59,
+            .tm_min = 59,
             .tm_hour = 23,
             .tm_mday = date.day,
             .tm_mon = date.month - 1,
@@ -169,9 +170,10 @@ static void save_closed_day_work(struct k_work *work)
         },
         .steps = event.closed_steps,
     };
-    save_step_sample(&sample);
-    LOG_INF("Saved closed-day step sample: %u on %u-%u-%u",
-            sample.steps, date.year, date.month, date.day);
+    if (save_step_sample(&sample) == 0) {
+        LOG_INF("Saved closed-day step sample: %u on %u-%u-%u",
+                sample.steps, date.year, date.month, date.day);
+    }
 }
 
 static void step_sample_work(struct k_work *work)
@@ -202,73 +204,81 @@ static void step_sample_work(struct k_work *work)
     k_work_reschedule(&sample_step_work, K_SECONDS(next_sample_seconds));
 }
 
-static void get_steps_per_day(uint16_t weekdays[DAYS_IN_WEEK])
+static bool sample_matches_date(const zsw_step_sample_t *sample, const zsw_step_date_t *date)
 {
-    int day;
+    return sample->time.tm_year == date->year &&
+           sample->time.tm_mon + 1 == date->month &&
+           sample->time.tm_mday == date->day;
+}
+
+static int get_step_week(const zsw_timeval_t *now, uint32_t steps[DAYS_IN_WEEK - 1],
+                         const char *names[DAYS_IN_WEEK])
+{
+    static const char *const weekday_names[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
+    zsw_step_date_t dates[DAYS_IN_WEEK - 1];
+
+    for (int i = 0; i < DAYS_IN_WEEK; i++) {
+        // Normalize calendar days at noon, rather than subtracting 24-hour intervals across DST.
+        struct tm day = {
+            .tm_hour = 12,
+            .tm_mday = now->tm.tm_mday - (DAYS_IN_WEEK - 1 - i),
+            .tm_mon = now->tm.tm_mon,
+            .tm_year = now->tm.tm_year - 1900,
+            .tm_isdst = -1,
+        };
+        if (mktime(&day) == (time_t) -1) {
+            LOG_ERR("Failed to calculate Fitness chart dates");
+            return -EINVAL;
+        }
+
+        names[i] = weekday_names[day.tm_wday];
+        if (i < DAYS_IN_WEEK - 1) {
+            dates[i] = (zsw_step_date_t) {
+                .year = day.tm_year + 1900,
+                .month = day.tm_mon + 1,
+                .day = day.tm_mday,
+            };
+        }
+    }
+
     k_mutex_lock(&fitness_history_lock, K_FOREVER);
     int num_samples = zsw_history_samples(&fitness_history_context);
 
+    // History is oldest first: a closing sample supersedes that day's hourly checkpoints.
     for (int i = 0; i < num_samples; i++) {
         zsw_step_sample_t sample;
         zsw_history_get(&fitness_history_context, &sample, i);
-        day = sample.time.tm_wday;
-        LOG_DBG("Day: %d, HH: %d, Steps: %d", day, sample.time.tm_hour, sample.steps);
-        weekdays[day] = MAX(sample.steps, weekdays[day]);
+        for (int day = 0; day < DAYS_IN_WEEK - 1; day++) {
+            if (sample_matches_date(&sample, &dates[day])) {
+                steps[day] = sample.steps;
+                break;
+            }
+        }
     }
     k_mutex_unlock(&fitness_history_lock);
-}
-
-static void shift_array_n_left(uint16_t *arr, int n, int size)
-{
-    for (int i = 0; i < n; i++) {
-        int first = arr[0];
-        for (int j = 0; j < size - 1; j++) {
-            arr[j] = arr[j + 1];
-        }
-        arr[size - 1] = first;
-    }
-}
-
-static void shift_char_array_n_left(char **arr, int n, int size)
-{
-    for (int i = 0; i < n; i++) {
-        char *first = arr[0];
-        for (int j = 0; j < size - 1; j++) {
-            arr[j] = arr[j + 1];
-        }
-        arr[size - 1] = first;
-    }
+    return 0;
 }
 
 static void fitness_app_start(lv_obj_t *root, lv_group_t *group)
 {
+    ARG_UNUSED(group);
+
     zsw_timeval_t time;
     zsw_step_count_event_t steps;
-    int step_read_ret;
-    uint16_t step_weekdays[DAYS_IN_WEEK] = {0};
-    static char *weekday_names[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
+    uint32_t daily_history[DAYS_IN_WEEK - 1] = {0};
+    static const char *weekday_names[DAYS_IN_WEEK];
     zsw_clock_get_time(&time);
-    get_steps_per_day(step_weekdays);
-
-    // Data is in the order of the days of the week, starting from Sunday (index 0)
-    // Rotate the array (left/counter-clockwise) so the last element is the current day
-    // As we want the last bar in the chart to be "Today".
-    int shifts = time.tm.tm_wday + 1;
-    shift_array_n_left(step_weekdays, shifts, DAYS_IN_WEEK);
-    shift_char_array_n_left(weekday_names, shifts, DAYS_IN_WEEK);
-
-    for (int i = 0; i < DAYS_IN_WEEK; i++) {
-        LOG_DBG("%s %d: %d\n", weekday_names[i], i, step_weekdays[i]);
-    }
 
     fitness_ui_show(root, DAYS_IN_WEEK);
-    fitness_ui_set_weekly_steps(step_weekdays, weekday_names, DAYS_IN_WEEK);
+    if (get_step_week(&time, daily_history, weekday_names) == 0) {
+        fitness_ui_set_step_history(daily_history, weekday_names, ARRAY_SIZE(daily_history));
+    }
 
-    step_read_ret = zbus_chan_read(&step_count_chan, &steps, K_MSEC(10));
-    if (step_read_ret == 0) {
+    int ret = zbus_chan_read(&step_count_chan, &steps, K_MSEC(10));
+    if (ret == 0) {
         fitness_ui_set_daily_steps(steps.daily_steps);
     } else {
-        LOG_WRN("Failed to read current step count: %d", step_read_ret);
+        LOG_WRN("Failed to read current step count: %d", ret);
     }
 }
 
@@ -279,7 +289,6 @@ static void fitness_app_stop(void)
 
 static int fitness_app_add(void)
 {
-    int num_hist_samples;
     zsw_timeval_t time;
     int next_sample_seconds = 0;
     zsw_app_manager_add_application(&app);
@@ -291,19 +300,22 @@ static int fitness_app_add(void)
         return -EFAULT;
     }
 
-    num_hist_samples = zsw_history_samples(&fitness_history_context);
-
     zsw_clock_get_time(&time);
 
-    if (num_hist_samples > 0) {
-        const zsw_step_date_t sample_date = {
-            .year = samples[num_hist_samples - 1].time.tm_year,
-            .month = samples[num_hist_samples - 1].time.tm_mon + 1,
-            .day = samples[num_hist_samples - 1].time.tm_mday,
-        };
-        int ret = zsw_step_counter_restore(samples[num_hist_samples - 1].steps, sample_date);
-        if (ret != 0) {
-            LOG_ERR("Failed to restore step count: %d", ret);
+    const zsw_step_date_t today = {
+        .year = time.tm.tm_year,
+        .month = time.tm.tm_mon + 1,
+        .day = time.tm.tm_mday,
+    };
+    for (int i = zsw_history_samples(&fitness_history_context); i > 0; i--) {
+        zsw_step_sample_t sample;
+        zsw_history_get(&fitness_history_context, &sample, i - 1);
+        if (sample_matches_date(&sample, &today)) {
+            int ret = zsw_step_counter_restore(sample.steps, today);
+            if (ret != 0) {
+                LOG_ERR("Failed to restore step count: %d", ret);
+            }
+            break;
         }
     }
 

@@ -43,10 +43,9 @@ ZBUS_CHAN_DECLARE(step_count_chan);
 
 static void on_accel_event(const struct zbus_channel *chan);
 static void reset_work_handler(struct k_work *work);
-static void daily_reset_work_handler(struct k_work *work);
-static void reset_step_count(zsw_step_count_reason_t reason);
+static void reset_step_count(zsw_step_count_reason_t reason, zsw_step_date_t closed_date);
 #ifdef CONFIG_RTC_ALARM
-static void schedule_daily_reset_alarm(void);
+static void daily_reset_work_handler(struct k_work *work);
 static void daily_reset_alarm_callback(void *user_data);
 static void daily_reset_schedule_retry_handler(struct k_work *work);
 #endif
@@ -56,10 +55,12 @@ ZBUS_CHAN_ADD_OBS(accel_data_chan, step_counter_accel_listener, 2);
 
 static K_MUTEX_DEFINE(step_counter_lock);
 K_WORK_DEFINE(step_counter_reset_work, reset_work_handler);
-K_WORK_DEFINE(step_counter_daily_reset_work, daily_reset_work_handler);
 #ifdef CONFIG_RTC_ALARM
+K_WORK_DEFINE(step_counter_daily_reset_work, daily_reset_work_handler);
 K_WORK_DELAYABLE_DEFINE(step_counter_daily_reset_schedule_retry_work, daily_reset_schedule_retry_handler);
 static int daily_reset_alarm_id = -1;
+static struct rtc_time daily_reset_expiry;
+static zsw_step_date_t daily_reset_closed_date;
 #endif
 static int32_t step_offset;
 static uint32_t last_published_steps;
@@ -225,7 +226,10 @@ int zsw_step_counter_init(void)
 
 #ifdef CONFIG_RTC_ALARM
     if (zsw_clock_rtc_available()) {
-        schedule_daily_reset_alarm();
+        ret = k_work_schedule(&step_counter_daily_reset_schedule_retry_work, K_NO_WAIT);
+        if (ret < 0) {
+            LOG_ERR("Failed to queue daily step reset scheduling: %d", ret);
+        }
     } else {
         LOG_WRN("RTC unavailable; daily step reset alarm not scheduled");
     }
@@ -251,29 +255,14 @@ int zsw_step_counter_reset(void)
 static void reset_work_handler(struct k_work *work)
 {
     ARG_UNUSED(work);
-    reset_step_count(ZSW_STEP_COUNT_REASON_RESET);
+    reset_step_count(ZSW_STEP_COUNT_REASON_RESET, (zsw_step_date_t) {
+        0
+    });
 }
 
-static void daily_reset_work_handler(struct k_work *work)
+static void reset_step_count(zsw_step_count_reason_t reason, zsw_step_date_t closed_date)
 {
-    ARG_UNUSED(work);
-    reset_step_count(ZSW_STEP_COUNT_REASON_RESET_DAILY);
-}
-
-static void reset_step_count(zsw_step_count_reason_t reason)
-{
-    zsw_step_date_t closed_date = {0};
     uint32_t closed_steps;
-
-    if (reason == ZSW_STEP_COUNT_REASON_RESET_DAILY) {
-        zsw_timeval_t now;
-        zsw_clock_get_time(&now);
-        closed_date = (zsw_step_date_t) {
-            .year = (uint16_t)now.tm.tm_year,
-            .month = (uint8_t)(now.tm.tm_mon + 1),
-            .day = (uint8_t)now.tm.tm_mday,
-        };
-    }
 
     k_mutex_lock(&step_counter_lock, K_FOREVER);
     reset_work_active = true;
@@ -303,8 +292,16 @@ static void reset_step_count(zsw_step_count_reason_t reason)
 }
 
 #ifdef CONFIG_RTC_ALARM
-static void schedule_daily_reset_alarm(void)
+static void daily_reset_work_handler(struct k_work *work)
 {
+    ARG_UNUSED(work);
+    reset_step_count(ZSW_STEP_COUNT_REASON_RESET_DAILY, daily_reset_closed_date);
+}
+
+static void daily_reset_schedule_retry_handler(struct k_work *work)
+{
+    ARG_UNUSED(work);
+
     if (daily_reset_alarm_id >= 0) {
         return;
     }
@@ -315,7 +312,7 @@ static void schedule_daily_reset_alarm(void)
         .tm_sec = 59,
     };
 
-    int alarm_id = zsw_alarm_add(expiry_time, daily_reset_alarm_callback, NULL);
+    int alarm_id = zsw_alarm_add_with_expiry(expiry_time, daily_reset_alarm_callback, NULL, &daily_reset_expiry);
     if (alarm_id >= 0) {
         daily_reset_alarm_id = alarm_id;
         k_work_cancel_delayable(&step_counter_daily_reset_schedule_retry_work);
@@ -333,6 +330,11 @@ static void daily_reset_alarm_callback(void *user_data)
 {
     ARG_UNUSED(user_data);
     daily_reset_alarm_id = -1;
+    daily_reset_closed_date = (zsw_step_date_t) {
+        .year = daily_reset_expiry.tm_year + 1900,
+        .month = daily_reset_expiry.tm_mon + 1,
+        .day = daily_reset_expiry.tm_mday,
+    };
 
     LOG_INF("Daily step reset alarm triggered");
     int ret = k_work_submit(&step_counter_daily_reset_work);
@@ -346,11 +348,6 @@ static void daily_reset_alarm_callback(void *user_data)
     }
 }
 
-static void daily_reset_schedule_retry_handler(struct k_work *work)
-{
-    ARG_UNUSED(work);
-    schedule_daily_reset_alarm();
-}
 #endif
 
 static void on_step_reset(void)
