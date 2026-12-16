@@ -220,6 +220,14 @@ class TestNativeFloorCounter:
         match = self._command(sim, "floors", r"Floors: up=(\d+) down=(\d+)")
         return int(match[1]), int(match[2])
 
+    def _steps_count(self, sim):
+        return self._command(
+            sim,
+            "steps",
+            r"Daily steps: (\d+) \(reason=(restored|update|reset|reset_daily)"
+            r"(?: closed_steps=(\d+) closed_date=(\d{4}-\d{2}-\d{2}))?\)",
+        )
+
     def _wait_for_counts(self, sim, expected, timeout=3):
         deadline = time.monotonic() + timeout
         actual = None
@@ -229,6 +237,81 @@ class TestNativeFloorCounter:
                 return
             time.sleep(0.1)
         pytest.fail(f"Expected floors {expected}, got {actual}: {sim.get_logs()}")
+
+    def test_step_counter_publishes_daily_total(self, sim):
+        restored = self._steps_count(sim)
+        assert restored.group(2) == "restored"
+        baseline = int(restored.group(1))
+
+        self._steps(sim, 100)
+        assert int(self._steps_count(sim).group(1)) == baseline + 100
+
+        self._steps(sim, 125, snapshot=True)
+        assert int(self._steps_count(sim).group(1)) == baseline + 125
+
+    def test_step_reset_event_clears_daily_total(self, sim):
+        self._steps(sim, 100)
+        assert int(self._steps_count(sim).group(1)) >= 100
+
+        self._command(sim, "event step reset", r"Injected step reset")
+        reset = self._steps_count(sim)
+        assert (int(reset.group(1)), reset.group(2)) == (0, "reset")
+
+        self._steps(sim, 30)
+        updated = self._steps_count(sim)
+        assert (int(updated.group(1)), updated.group(2)) == (30, "update")
+
+    def test_reset_sync_without_notification_clears_daily_total(self, sim):
+        self._command(sim, "steps restore 250 today", r"Step restore applied")
+        self._steps(sim, 10)
+        assert int(self._steps_count(sim).group(1)) == 260
+
+        self._command(sim, "steps test-sync-reset", r"Test step reset applied")
+        reset = self._steps_count(sim)
+        assert (int(reset.group(1)), reset.group(2)) == (0, "reset")
+
+        self._command(sim, "event step reset", r"Injected step reset")
+        reset_again = self._steps_count(sim)
+        assert (int(reset_again.group(1)), reset_again.group(2)) == (0, "reset")
+
+    def test_daily_reset_publishes_closed_day_sample(self, sim):
+        self._command(sim, "steps restore 300 today", r"Step restore applied")
+        self._steps(sim, 25)
+
+        self._command(sim, "steps test-daily-reset", r"Test step reset applied")
+        reset = self._steps_count(sim)
+        assert (int(reset.group(1)), reset.group(2), int(reset.group(3))) == (0, "reset_daily", 325)
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", reset.group(4))
+
+        self._steps(sim, 5)
+        assert int(self._steps_count(sim).group(1)) == 5
+
+    def test_step_reset_request_is_queued(self, sim):
+        self._command(sim, "steps reset", r"Step counter reset queued")
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            if "IMU step counter reset failed" in sim.get_logs():
+                return
+            assert not sim.has_crash(), sim.get_logs()
+            time.sleep(0.05)
+        pytest.fail(f"Queued reset work did not run: {sim.get_logs()}")
+
+    def test_step_counter_restore_date_handling(self, sim):
+        self._command(sim, "steps restore 250 today", r"Step restore applied")
+        restored = self._steps_count(sim)
+        assert (int(restored.group(1)), restored.group(2)) == (250, "restored")
+
+        self._steps(sim, 10)
+        updated = self._steps_count(sim)
+        assert (int(updated.group(1)), updated.group(2)) == (260, "update")
+
+        self._command(sim, "steps restore 400 1900 1 1", r"Step restore applied")
+        stale = self._steps_count(sim)
+        assert (int(stale.group(1)), stale.group(2)) == (0, "restored")
+
+        self._steps(sim, 20)
+        updated = self._steps_count(sim)
+        assert (int(updated.group(1)), updated.group(2)) == (20, "update")
 
     def test_default_enabled_starts_idle_without_fast_requests(self, sim):
         deadline = time.monotonic() + 3
@@ -324,14 +407,21 @@ class TestNativeFloorCounter:
 
         self._command(sim, "event time 23 59 58", r"Injected time: 23:59:58")
         self._wait_for_counts(sim, (0, 0), timeout=5)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            logs = sim.get_logs()
+            if logs.count("IMU step counter reset failed") >= 1:
+                break
+            assert not sim.has_crash(), logs
+            time.sleep(0.1)
         logs = sim.get_logs()
-        assert logs.count("Daily step reset alarm triggered") == 1, logs
+        # native_sim has no BMI270, so the reset fails and must keep the daily total.
+        assert "IMU step counter reset failed" in logs, logs
+        assert int(self._steps_count(sim).group(1)) == 140
 
         # Allow the callback's delayed re-registration to cross midnight.
         time.sleep(5)
         assert self._counts(sim) == (0, 0)
-        logs = sim.get_logs()
-        assert logs.count("Daily step reset alarm triggered") == 1, logs
 
         self._steps(sim, 140)
         self._pressure(sim, 1000)
@@ -346,6 +436,17 @@ class TestNativeFloorCounter:
 
         self._command(sim, "event time 23 59 58", r"Injected time: 23:59:58")
         self._wait_for_counts(sim, (0, 0), timeout=5)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            logs = sim.get_logs()
+            if logs.count("IMU step counter reset failed") >= 2:
+                break
+            assert not sim.has_crash(), logs
+            time.sleep(0.1)
+        logs = sim.get_logs()
+        # native_sim has no BMI270, so the reset fails and must keep the daily total.
+        assert logs.count("IMU step counter reset failed") >= 2, logs
+        assert int(self._steps_count(sim).group(1)) == 180
 
 
 # ── BLE tests ────────────────────────────────────────────────

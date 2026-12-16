@@ -47,8 +47,6 @@ ZBUS_LISTENER_DEFINE(imu_step_snapshot_periodic_lis, step_snapshot_periodic_call
 
 static const struct device *const bmi270 = DEVICE_DT_GET_OR_NULL(DT_NODELABEL(bmi270));
 static struct sensor_trigger bmi270_trigger;
-/* Offset affects fetched daily totals, not raw step events or snapshots. */
-static int step_offset = 0;
 static zsw_imu_data_step_activity_t last_step_activity = ZSW_IMU_EVT_STEP_ACTIVITY_UNKNOWN;
 
 /* Shared feature claims and accelerometer settings, guarded by feature_lock. */
@@ -509,20 +507,6 @@ int zsw_imu_fetch_temperature(float *temperature)
     return 0;
 }
 
-int zsw_imu_fetch_num_steps(uint32_t *num_steps)
-{
-    if (num_steps == NULL) {
-        return -EINVAL;
-    }
-
-    int ret = fetch_raw_step_count(num_steps);
-    if (ret == 0) {
-        *num_steps += step_offset;
-    }
-
-    return ret;
-}
-
 int zsw_imu_fetch_step_activity(zsw_imu_data_step_activity_t *activity)
 {
     if (activity == NULL) {
@@ -530,12 +514,6 @@ int zsw_imu_fetch_step_activity(zsw_imu_data_step_activity_t *activity)
     }
 
     *activity = last_step_activity;
-    return 0;
-}
-
-int zsw_imu_set_step_offset(int starting_step_offset)
-{
-    step_offset = starting_step_offset;
     return 0;
 }
 
@@ -547,7 +525,6 @@ int zsw_imu_reset_step_count(void)
         return -ENODEV;
     }
 
-    step_offset = 0;
     value.val1 = 0;
     value.val2 = 0;
 
@@ -563,6 +540,14 @@ int zsw_imu_reset_step_count(void)
 #ifdef CONFIG_ZSW_BMI270_STEP_DEBUG
     zsw_imu_step_debug_reset_end(true);
 #endif
+    struct accel_event event = {
+        .data.type = ZSW_IMU_EVT_TYPE_STEP_RESET,
+        .data.data.step.count = 0,
+    };
+    int ret = zbus_chan_pub(&accel_data_chan, &event, K_MSEC(250));
+    if (ret != 0) {
+        LOG_ERR("Step reset publication failed: %d", ret);
+    }
 
     return 0;
 }

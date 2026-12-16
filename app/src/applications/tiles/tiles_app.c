@@ -31,9 +31,9 @@
 #include "events/ble_event.h"
 #include "events/battery_event.h"
 #include "events/music_event.h"
+#include "events/step_count_event.h"
 #include "managers/zsw_app_manager.h"
 #include "managers/zsw_hr_manager.h"
-#include "sensors/zsw_imu.h"
 
 LOG_MODULE_REGISTER(tiles_app, CONFIG_ZSW_TILES_APP_LOG_LEVEL);
 
@@ -48,6 +48,7 @@ static void on_ble_data(const struct zbus_channel *chan);
 ZBUS_CHAN_DECLARE(ble_comm_data_chan);
 ZBUS_CHAN_DECLARE(battery_sample_data_chan);
 ZBUS_CHAN_DECLARE(music_control_data_chan);
+ZBUS_CHAN_DECLARE(step_count_chan);
 ZBUS_LISTENER_DEFINE(tiles_app_ble_lis, on_ble_data);
 ZBUS_CHAN_ADD_OBS(ble_comm_data_chan, tiles_app_ble_lis, 1);
 
@@ -100,8 +101,13 @@ static void collect(void)
     k_spin_unlock(&cache_lock, key);
 
     data.step_goal = STEP_GOAL;
-    if (zsw_imu_fetch_num_steps(&data.steps) != 0) {
+    zsw_step_count_event_t steps;
+    int ret = zbus_chan_read(&step_count_chan, &steps, K_MSEC(10));
+    if (ret == 0) {
+        data.steps = steps.daily_steps;
+    } else {
         data.steps = 0;
+        LOG_WRN("Failed to read current step count: %d", ret);
     }
 
     struct battery_sample_event battery;

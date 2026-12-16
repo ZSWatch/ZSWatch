@@ -1,0 +1,57 @@
+/*
+ * This file is part of ZSWatch project <https://github.com/zswatch/>.
+ * Copyright (c) 2026 ZSWatch Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#pragma once
+
+#include <stdint.h>
+
+#include "events/step_count_event.h"
+
+/**
+ * @brief Restore today's step total before zsw_step_counter_init().
+ *
+ * The date uses a full year and a one-based month. A sample from another date
+ * is ignored and clears the service offset.
+ *
+ * @return 0 on success, or a negative errno code.
+ */
+int zsw_step_counter_restore(uint32_t steps, zsw_step_date_t sample_date);
+
+#ifdef CONFIG_ZSW_TEST_STEP_RESTORE
+/**
+ * @brief Re-evaluate and publish a restore result for native tests.
+ *
+ * This test-only hook restarts service initialization with the supplied sample.
+ */
+int zsw_step_counter_test_restore(uint32_t steps, zsw_step_date_t sample_date);
+
+/** @brief Simulate a successful reset whose IMU notification was not delivered. */
+int zsw_step_counter_test_sync_reset(void);
+
+/** @brief Simulate a successful daily reset for native tests. */
+int zsw_step_counter_test_daily_reset(void);
+#endif
+
+/** @brief Subscribe to raw IMU step events and publish the restored total. */
+int zsw_step_counter_init(void);
+
+/**
+ * @brief Queue a hardware step counter reset on the system work queue.
+ *
+ * @return 0 when the reset work was queued, or a negative errno code.
+ */
+int zsw_step_counter_reset(void);
