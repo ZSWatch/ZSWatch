@@ -19,8 +19,12 @@
 #include <zephyr/init.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/zbus/zbus.h>
+#ifdef CONFIG_ZSW_TEST_STEP_RESTORE
+#include <zephyr/shell/shell.h>
+#endif
 #include <stdlib.h>
 
+#include "fitness_hourly.h"
 #include "fitness_ui.h"
 #include "events/step_count_event.h"
 #include "managers/zsw_app_manager.h"
@@ -182,6 +186,13 @@ static void step_sample_work(struct k_work *work)
     zsw_timeval_t time_now;
     int next_sample_seconds;
 
+    zsw_clock_get_time(&time_now);
+    next_sample_seconds = 60 * (SAMPLE_INTERVAL_MIN - time_now.tm.tm_min) - time_now.tm.tm_sec;
+    int schedule_ret = k_work_reschedule(&sample_step_work, K_SECONDS(next_sample_seconds));
+    if (schedule_ret < 0) {
+        LOG_ERR("Failed to schedule next step sample: %d", schedule_ret);
+    }
+
 #ifdef CONFIG_ARCH_POSIX
     sample.steps = rand() % 1000;
 #else
@@ -199,9 +210,7 @@ static void step_sample_work(struct k_work *work)
     save_step_sample(&sample);
     LOG_DBG("Step sample hist add: %d", sample.steps);
     LOG_DBG("Time: %d:%d:%d", sample.time.tm_hour, sample.time.tm_min, sample.time.tm_sec);
-    next_sample_seconds = 60 * (SAMPLE_INTERVAL_MIN - sample.time.tm_min) - sample.time.tm_sec;
     LOG_DBG("Next sample in %d:%d", next_sample_seconds / 60, next_sample_seconds % 60);
-    k_work_reschedule(&sample_step_work, K_SECONDS(next_sample_seconds));
 }
 
 static bool sample_matches_date(const zsw_step_sample_t *sample, const zsw_step_date_t *date)
@@ -211,7 +220,37 @@ static bool sample_matches_date(const zsw_step_sample_t *sample, const zsw_step_
            sample->time.tm_mday == date->day;
 }
 
+#ifdef CONFIG_ZSW_TEST_STEP_RESTORE
+static int fitness_test_checkpoint(const struct shell *shell, size_t argc, char **argv)
+{
+    ARG_UNUSED(argc);
+    ARG_UNUSED(argv);
+
+    zsw_step_count_event_t event;
+    int ret = zbus_chan_read(&step_count_chan, &event, K_MSEC(100));
+    if (ret != 0) {
+        shell_error(shell, "Failed to read current step count: %d", ret);
+        return ret;
+    }
+
+    zsw_timeval_t now;
+    zsw_step_sample_t sample;
+    zsw_clock_get_time(&now);
+    timeval_to_minimal_timeval(&now, &sample.time);
+    sample.steps = event.daily_steps;
+    k_mutex_lock(&fitness_history_lock, K_FOREVER);
+    zsw_history_add(&fitness_history_context, &sample);
+    k_mutex_unlock(&fitness_history_lock);
+    shell_print(shell, "Added test Fitness checkpoint");
+    return 0;
+}
+
+SHELL_CMD_ARG_REGISTER(fitness_test_checkpoint, NULL, "Add an in-memory Fitness checkpoint",
+                       fitness_test_checkpoint, 1, 0);
+#endif
+
 static int get_step_week(const zsw_timeval_t *now, uint32_t steps[DAYS_IN_WEEK - 1],
+                         bool valid[DAYS_IN_WEEK - 1],
                          const char *names[DAYS_IN_WEEK])
 {
     static const char *const weekday_names[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
@@ -251,6 +290,7 @@ static int get_step_week(const zsw_timeval_t *now, uint32_t steps[DAYS_IN_WEEK -
         for (int day = 0; day < DAYS_IN_WEEK - 1; day++) {
             if (sample_matches_date(&sample, &dates[day])) {
                 steps[day] = sample.steps;
+                valid[day] = true;
                 break;
             }
         }
@@ -259,26 +299,71 @@ static int get_step_week(const zsw_timeval_t *now, uint32_t steps[DAYS_IN_WEEK -
     return 0;
 }
 
+static void get_step_today(const zsw_timeval_t *now, const uint32_t *current_total,
+                           uint32_t steps[FITNESS_HOURS_PER_DAY],
+                           bool valid[FITNESS_HOURS_PER_DAY])
+{
+    const zsw_step_date_t today = {
+        .year = now->tm.tm_year,
+        .month = now->tm.tm_mon + 1,
+        .day = now->tm.tm_mday,
+    };
+    fitness_hourly_history_t history = {0};
+
+    k_mutex_lock(&fitness_history_lock, K_FOREVER);
+    int num_samples = zsw_history_samples(&fitness_history_context);
+    for (int i = 0; i < num_samples; i++) {
+        zsw_step_sample_t sample;
+        zsw_history_get(&fitness_history_context, &sample, i);
+        if (sample_matches_date(&sample, &today) &&
+            (sample.time.tm_hour < now->tm.tm_hour ||
+             (sample.time.tm_hour == now->tm.tm_hour &&
+              (sample.time.tm_min < now->tm.tm_min ||
+               (sample.time.tm_min == now->tm.tm_min && sample.time.tm_sec <= now->tm.tm_sec))))) {
+            fitness_hourly_add(&history, sample.time.tm_hour, sample.time.tm_min,
+                               sample.time.tm_sec, sample.steps);
+        }
+    }
+    k_mutex_unlock(&fitness_history_lock);
+
+    fitness_hourly_get(&history, now->tm.tm_hour, current_total, steps, valid);
+}
+
 static void fitness_app_start(lv_obj_t *root, lv_group_t *group)
 {
-    ARG_UNUSED(group);
-
     zsw_timeval_t time;
+    zsw_timeval_t time_after_read;
     zsw_step_count_event_t steps;
     uint32_t daily_history[DAYS_IN_WEEK - 1] = {0};
+    bool daily_valid[DAYS_IN_WEEK - 1] = {0};
+    uint32_t hourly_history[FITNESS_HOURS_PER_DAY];
+    bool hourly_valid[FITNESS_HOURS_PER_DAY];
     static const char *weekday_names[DAYS_IN_WEEK];
     zsw_clock_get_time(&time);
+    int ret = zbus_chan_read(&step_count_chan, &steps, K_MSEC(10));
+    zsw_clock_get_time(&time_after_read);
 
-    fitness_ui_show(root, DAYS_IN_WEEK);
-    if (get_step_week(&time, daily_history, weekday_names) == 0) {
-        fitness_ui_set_step_history(daily_history, weekday_names, ARRAY_SIZE(daily_history));
+    bool same_day = time.tm.tm_year == time_after_read.tm.tm_year &&
+                    time.tm.tm_mon == time_after_read.tm.tm_mon &&
+                    time.tm.tm_mday == time_after_read.tm.tm_mday;
+    const uint32_t *current_total = NULL;
+    if (ret == 0 && same_day && time.tm.tm_hour == time_after_read.tm.tm_hour) {
+        current_total = &steps.daily_steps;
     }
 
-    int ret = zbus_chan_read(&step_count_chan, &steps, K_MSEC(10));
-    if (ret == 0) {
+    fitness_ui_show(root, group, DAYS_IN_WEEK);
+    get_step_today(&time_after_read, current_total, hourly_history, hourly_valid);
+    fitness_ui_set_hourly_history(hourly_history, hourly_valid);
+    if (get_step_week(&time_after_read, daily_history, daily_valid, weekday_names) == 0) {
+        fitness_ui_set_step_history(daily_history, daily_valid, weekday_names, ARRAY_SIZE(daily_history));
+    }
+
+    if (ret == 0 && same_day) {
         fitness_ui_set_daily_steps(steps.daily_steps);
-    } else {
+    } else if (ret != 0) {
         LOG_WRN("Failed to read current step count: %d", ret);
+    } else {
+        LOG_WRN("Day changed while reading steps; reopen Fitness");
     }
 }
 
