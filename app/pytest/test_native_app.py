@@ -29,11 +29,13 @@ Options:
     --screenshot-dir DIR  Directory for screenshots (default: /tmp)
 """
 
+import ctypes
 import math
 import os
 import re
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 from native_sim_runner import NativeSimDevice
@@ -175,6 +177,193 @@ class TestNativeSim:
         assert not crash, f"Crash after closing {app_name}: {crash}"
 
         sim.shell_command("app state")
+
+    def test_fitness_page_navigation(self, sim, tmp_path):
+        sim.shell_command("app launch Fitness")
+        time.sleep(2)
+        today = tmp_path / "today.png"
+        weekly = tmp_path / "weekly.png"
+        returned = tmp_path / "returned.png"
+        sim.screenshot(str(today))
+
+        def swipe(points):
+            sim.shell_command(f"touchdown {points[0]} 120")
+            time.sleep(0.1)
+            for x in points[1:]:
+                sim.shell_command(f"touchmove {x} 120")
+                time.sleep(0.1)
+            sim.shell_command("touchup")
+            time.sleep(1)
+
+        def pixel_difference(first, second):
+            result = subprocess.run(
+                ["compare", "-metric", "AE", str(first), str(second), "null:"],
+                capture_output=True, text=True,
+            )
+            assert result.returncode in (0, 1), result.stderr
+            return int(result.stderr.strip())
+
+        swipe([190, 160, 120, 80, 45])
+        sim.screenshot(str(weekly))
+        assert pixel_difference(today, weekly) > 1000
+        pixels = subprocess.check_output(
+            ["convert", str(weekly), "-format", "%[pixel:p{120,370}] %[pixel:p{120,330}]", "info:"],
+            text=True,
+        ).split()
+        assert pixels[0] == pixels[1]
+
+        sim.shell_command("touch 55 120")
+        time.sleep(0.5)
+        sim.screenshot(str(returned))
+        assert pixel_difference(weekly, returned) == 0
+
+        swipe([45, 80, 120, 160, 190])
+        sim.screenshot(str(returned))
+        assert pixel_difference(today, returned) == 0
+
+        sim.shell_command("touch 120 218")
+        time.sleep(1)
+        sim.screenshot(str(returned))
+        assert pixel_difference(today, returned) > 1000
+
+        sim.shell_command("touch 120 218")
+        time.sleep(1)
+        sim.screenshot(str(returned))
+        assert pixel_difference(today, returned) == 0
+        assert not sim.has_crash(), sim.get_logs()
+        sim.shell_command("app close")
+
+    def test_fitness_current_hour_updates_on_reopen(self, sim, tmp_path):
+        def command(text, expected):
+            start = len(sim.get_shell_output())
+            sim.shell_command(text)
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                output = sim.get_shell_output()[start:]
+                if expected in output:
+                    return
+                if "command not found" in output and text == "fitness_test_checkpoint":
+                    pytest.skip("Fitness checkpoint injection requires boards/test_mode.conf")
+                time.sleep(0.05)
+            pytest.fail(f"{text!r} did not produce {expected!r}: {output}")
+
+        for hour, steps in ((10, 0), (11, 100), (12, 200)):
+            command(f"event time {hour} 0", "Injected time:")
+            command(f"event step {steps}", "Injected cumulative step count:")
+            command("fitness_test_checkpoint", "Added test Fitness checkpoint")
+
+        command("event time 12 30", "Injected time:")
+        command("event step 266", "Injected cumulative step count:")
+        sim.shell_command("app launch Fitness")
+        time.sleep(1)
+        before = tmp_path / "before.png"
+        after = tmp_path / "after.png"
+        sim.screenshot(str(before))
+
+        command("event step 280", "Injected cumulative step count:")
+        sim.shell_command("app close")
+        time.sleep(0.5)
+        sim.shell_command("app launch Fitness")
+        time.sleep(1)
+        sim.screenshot(str(after))
+
+        result = subprocess.run(
+            ["compare", "-metric", "AE", "-crop", "360x180+60+140",
+             str(before), str(after), "null:"],
+            capture_output=True, text=True,
+        )
+        assert result.returncode in (0, 1), result.stderr
+        assert int(result.stderr.strip()) > 100
+        assert not sim.has_crash(), sim.get_logs()
+        sim.shell_command("app close")
+
+
+@pytest.mark.linux_only
+class TestFitnessHourly:
+    class History(ctypes.Structure):
+        _fields_ = [
+            ("checkpoints", ctypes.c_uint32 * 24),
+            ("valid", ctypes.c_uint32),
+            ("ambiguous", ctypes.c_uint32),
+        ]
+
+    @pytest.fixture(scope="class")
+    @staticmethod
+    def hourly(tmp_path_factory):
+        source = Path(__file__).resolve().parents[1] / "src" / "applications" / "fitness" / "fitness_hourly.c"
+        library = tmp_path_factory.mktemp("fitness_hourly") / "fitness_hourly.so"
+        subprocess.run(
+            ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared",
+             str(source), "-o", str(library)],
+            check=True,
+        )
+        result = ctypes.CDLL(str(library))
+        result.fitness_hourly_add.argtypes = [
+            ctypes.POINTER(TestFitnessHourly.History), ctypes.c_uint8, ctypes.c_uint8,
+            ctypes.c_uint8, ctypes.c_uint32,
+        ]
+        result.fitness_hourly_get.argtypes = [
+            ctypes.POINTER(TestFitnessHourly.History), ctypes.c_uint8,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_bool),
+        ]
+        result.fitness_hourly_add.restype = None
+        result.fitness_hourly_get.restype = None
+        return result
+
+    def test_completed_hours_and_known_zero(self, hourly):
+        history = self.History()
+        for hour, steps in [(0, 0), (1, 150), (2, 150), (3, 500)]:
+            hourly.fitness_hourly_add(ctypes.byref(history), hour, 0, 0, steps)
+        steps = (ctypes.c_uint32 * 24)()
+        valid = (ctypes.c_bool * 24)()
+        hourly.fitness_hourly_get(ctypes.byref(history), 2, None, steps, valid)
+        assert list(steps[:2]) == [150, 0]
+        assert list(valid) == [True, True] + [False] * 22
+
+    def test_gaps_resets_and_duplicate_boundaries(self, hourly):
+        history = self.History()
+        for hour, minute, steps in [
+            (1, 0, 100), (2, 1, 250), (3, 0, 30),
+            (4, 2, 80), (5, 0, 100), (5, 0, 100),
+            (6, 0, 200), (23, 59, 900),
+        ]:
+            hourly.fitness_hourly_add(ctypes.byref(history), hour, minute, 0, steps)
+        steps = (ctypes.c_uint32 * 24)()
+        valid = (ctypes.c_bool * 24)()
+        hourly.fitness_hourly_get(ctypes.byref(history), 23, None, steps, valid)
+        assert valid[1] and steps[1] == 150
+        assert sum(valid) == 1
+
+    def test_current_hour_uses_fresh_total_on_each_snapshot(self, hourly):
+        history = self.History()
+        hourly.fitness_hourly_add(ctypes.byref(history), 9, 0, 0, 100)
+        steps = (ctypes.c_uint32 * 24)()
+        valid = (ctypes.c_bool * 24)()
+
+        for daily_total, expected in [(166, 66), (180, 80)]:
+            total = ctypes.c_uint32(daily_total)
+            hourly.fitness_hourly_get(ctypes.byref(history), 9, ctypes.byref(total), steps, valid)
+            assert valid[9] and steps[9] == expected
+            assert not any(valid[10:])
+
+    def test_current_hour_requires_an_unambiguous_start(self, hourly):
+        history = self.History()
+        steps = (ctypes.c_uint32 * 24)()
+        valid = (ctypes.c_bool * 24)()
+        total = ctypes.c_uint32(66)
+
+        hourly.fitness_hourly_get(ctypes.byref(history), 23, ctypes.byref(total), steps, valid)
+        assert not valid[23]
+        hourly.fitness_hourly_add(ctypes.byref(history), 23, 0, 0, 100)
+        hourly.fitness_hourly_get(ctypes.byref(history), 23, ctypes.byref(total), steps, valid)
+        assert not valid[23]
+        total.value = 166
+        hourly.fitness_hourly_get(ctypes.byref(history), 23, ctypes.byref(total), steps, valid)
+        assert valid[23] and steps[23] == 66
+        hourly.fitness_hourly_add(ctypes.byref(history), 23, 0, 1, 100)
+        hourly.fitness_hourly_get(ctypes.byref(history), 23, ctypes.byref(total), steps, valid)
+        assert not valid[23]
 
 
 @pytest.mark.linux_only

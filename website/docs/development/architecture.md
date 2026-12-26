@@ -207,8 +207,12 @@ resets are queued by the service on the system work queue; the nightly reset use
 a re-arming RTC alarm. Its event includes the last published total and the
 alarm's scheduled calendar date, even if the reset runs after midnight. Fitness
 saves that total as the day's final history sample. When opened, Fitness shows
-the previous six calendar days from history and today's live count. Manual
-resets only change the live daily total and do not alter Fitness history.
+today's step count and a snapshot of hourly intervals, including the current hour
+when its starting checkpoint is available. The snapshot updates when Fitness is
+reopened. Swipe horizontally to see the previous six calendar days and today's
+count. Missing hourly checkpoints and days without samples are shown as unknown,
+not zero. Manual resets only change the current daily total and do not alter
+Fitness history.
 
 The Altimeter retains calibration, altitude calculation, charts, and UI. It supplies
 ambient temperature to the counter; sea-level calibration does not count as a climb.
