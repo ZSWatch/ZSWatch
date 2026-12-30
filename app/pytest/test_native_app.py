@@ -952,6 +952,44 @@ class TestNativeStepGoal:
         self._wait_for_log(sim, "Failed to save step goal, keeping 5000: -13", count=2)
         assert self._goal(sim) == (5000, "2030-01-02", "2030-01-03", "error")
 
+    def test_reset_unreadable_goal(self, sim):
+        self._command(sim, "steps goal test-corrupt", r"Malformed step goal stored")
+        self._command(sim, "steps restore 0 today", r"Step restore applied")
+        assert self._goal(sim) == (5000, "none", "none", "error")
+
+        # An explicit reset replaces the unreadable record, so goal saves work again.
+        self._command(sim, "steps goal reset", r"Step goal reset to 5000")
+        assert self._goal(sim) == (5000, "none", "none", "ok")
+        self._command(sim, "steps goal test-set 6000", r"Step goal set")
+        self._command(sim, "steps restore 0 today", r"Step restore applied")
+        assert self._goal(sim) == (6000, "none", "none", "ok")
+
+    def test_failed_goal_reset_keeps_the_goal(self, sim):
+        self._close_day(sim, 9000, "2030-01-01")
+        self._close_day(sim, 9000, "2030-01-02")
+        self._command(sim, "steps goal test-save-fail on", r"Step goal save failure on")
+        self._command(sim, "steps goal reset", r"Failed to reset step goal: -5")
+        self._wait_for_log(sim, "Failed to reset step goal, keeping 5300: -5")
+        assert self._goal(sim) == (5300, "2030-01-02", "2030-01-03", "ok")
+
+    def test_goal_reset_is_saved(self, request, tmp_path):
+        flash_path = tmp_path / "flash.bin"
+        sim = self._start(request, flash_path)
+        try:
+            self._close_day(sim, 9000, "2030-01-01")
+            self._close_day(sim, 9000, "2030-01-02")
+            # The close dates stay, so tonight's close still adapts the goal.
+            self._command(sim, "steps goal reset", r"Step goal reset to 5000")
+            assert self._goal(sim) == (5000, "2030-01-02", "2030-01-03", "ok")
+        finally:
+            sim.stop()
+
+        sim = self._start(request, flash_path)
+        try:
+            assert self._goal(sim) == (5000, "2030-01-02", "none", "ok")
+        finally:
+            sim.stop()
+
     def test_goal_survives_restart(self, request, tmp_path):
         flash_path = tmp_path / "flash.bin"
         sim = self._start(request, flash_path)
