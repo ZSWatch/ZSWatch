@@ -90,3 +90,12 @@ uint32_t zsw_step_counter_get_goal(void);
 
 /** @brief Read the goal state for diagnostics. */
 void zsw_step_counter_get_goal_status(zsw_step_goal_status_t *status);
+
+/**
+ * @brief Save the default goal and use it from now on.
+ *
+ * Also replaces a stored goal that could not be read. Blocks while the goal is saved.
+ *
+ * @return 0 on success, or a negative errno code and the goal is unchanged.
+ */
+int zsw_step_counter_reset_goal(void);

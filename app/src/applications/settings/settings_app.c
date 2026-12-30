@@ -29,6 +29,7 @@
 #include "ble/ble_log_backend.h"
 #include "sensors/zsw_imu.h"
 #include "sensors/zsw_step_counter.h"
+#include "sensors/zsw_step_goal.h"
 #include "sensors/zsw_floor_counter.h"
 #include "drivers/zsw_display_control.h"
 #include "managers/zsw_app_manager.h"
@@ -53,6 +54,7 @@ static void on_aoa_enable_changed(lv_setting_value_t value, bool final);
 static void on_aoa_interval_changed(lv_setting_value_t value, bool final);
 static void on_pairing_enable_changed(lv_setting_value_t value, bool final);
 static void on_reset_steps_changed(lv_setting_value_t value, bool final);
+static void on_reset_step_goal_changed(lv_setting_value_t value, bool final);
 static void on_clear_bonded_changed(lv_setting_value_t value, bool final);
 static void on_clear_external_flash_changed(lv_setting_value_t value, bool final);
 static void on_factory_reset_changed(lv_setting_value_t value, bool final);
@@ -217,6 +219,17 @@ static lv_settings_item_t general_page_items[] = {
         .item = {
             .btn = {
                 .name = "Reset step counter",
+                .text = LV_SYMBOL_REFRESH
+            }
+        }
+    },
+    {
+        .type = LV_SETTINGS_TYPE_BTN,
+        .icon = LV_SYMBOL_REFRESH,
+        .change_callback = on_reset_step_goal_changed,
+        .item = {
+            .btn = {
+                .name = "Reset step goal",
                 .text = LV_SYMBOL_REFRESH
             }
         }
@@ -481,6 +494,27 @@ static void on_reset_steps_changed(lv_setting_value_t value, bool final)
         if (ret != 0) {
             LOG_ERR("Failed to queue step counter reset: %d", ret);
         }
+    }
+}
+
+static void on_reset_step_goal_confirm(bool yes_pressed)
+{
+    if (!yes_pressed) {
+        return;
+    }
+
+    if (zsw_step_counter_reset_goal() != 0) {
+        zsw_popup_show("Step goal", "Unable to reset the goal.", NULL, 5, false);
+    }
+}
+
+static void on_reset_step_goal_changed(lv_setting_value_t value, bool final)
+{
+    char body[64];
+
+    if (final) {
+        snprintk(body, sizeof(body), "The step goal goes\nback to %u steps.", ZSW_STEP_GOAL_DEFAULT);
+        zsw_popup_show("Reset step goal?", body, on_reset_step_goal_confirm, 10, true);
     }
 }
 

@@ -191,17 +191,13 @@ static void load_goal(void)
     }
 }
 
-static int save_goal_locked(const zsw_step_goal_state_t *state)
+static int write_goal_record_locked(const zsw_step_goal_state_t *state)
 {
 #ifdef CONFIG_ZSW_TEST_STEP_RESTORE
     if (goal_save_fails) {
         return -EIO;
     }
 #endif
-    if (!goal_storage_ok) {
-        // Do not overwrite a record that this firmware cannot read.
-        return -EACCES;
-    }
 
     const step_goal_record_t record = {
         .version = STEP_GOAL_RECORD_VERSION,
@@ -211,6 +207,15 @@ static int save_goal_locked(const zsw_step_goal_state_t *state)
         .goal = (uint16_t)state->goal,
     };
     return settings_save_one(ZSW_SETTINGS_STEP_GOAL, &record, sizeof(record));
+}
+
+static int save_goal_locked(const zsw_step_goal_state_t *state)
+{
+    if (!goal_storage_ok) {
+        // Do not overwrite a record that this firmware cannot read.
+        return -EACCES;
+    }
+    return write_goal_record_locked(state);
 }
 
 static void finish_daily_close(uint32_t closed_steps, zsw_step_date_t closed_date, bool clean_start)
@@ -276,6 +281,30 @@ void zsw_step_counter_get_goal_status(zsw_step_goal_status_t *status)
         status->adapt_on = goal_state.next_close;
     }
     k_mutex_unlock(&step_goal_lock);
+}
+
+int zsw_step_counter_reset_goal(void)
+{
+    k_mutex_lock(&step_goal_lock, K_FOREVER);
+    uint32_t previous = goal_state.goal;
+    zsw_step_goal_state_t next = goal_state;
+    next.goal = ZSW_STEP_GOAL_DEFAULT;
+    // The user asked for this, so it may replace a record this firmware cannot read.
+    // The close dates stay, so tonight's close still adapts the goal from the default.
+    int ret = write_goal_record_locked(&next);
+    if (ret == 0) {
+        goal_state = next;
+        goal_storage_ok = true;
+        atomic_set(&step_goal, (atomic_val_t)next.goal);
+    }
+    k_mutex_unlock(&step_goal_lock);
+
+    if (ret != 0) {
+        LOG_ERR("Failed to reset step goal, keeping %u: %d", previous, ret);
+    } else {
+        LOG_INF("Step goal reset %u -> %u", previous, next.goal);
+    }
+    return ret;
 }
 
 static int get_restore_offset(uint32_t steps, zsw_step_date_t sample_date, int32_t *offset)

@@ -988,8 +988,18 @@ static int cmd_steps_goal(const struct shell *sh, size_t argc, char **argv)
     }
 #endif
 
+    if (argc == 2 && strcmp(argv[1], "reset") == 0) {
+        int ret = zsw_step_counter_reset_goal();
+        if (ret != 0) {
+            shell_error(sh, "Failed to reset step goal: %d", ret);
+            return ret;
+        }
+        shell_print(sh, "Step goal reset to %u", zsw_step_counter_get_goal());
+        return 0;
+    }
+
     if (argc != 1) {
-        shell_error(sh, "Usage: steps goal");
+        shell_error(sh, "Usage: steps goal [reset]");
         return -EINVAL;
     }
 
@@ -1123,7 +1133,7 @@ static int cmd_steps(const struct shell *sh, size_t argc, char **argv)
         }
 #endif
 
-        shell_error(sh, "Usage: steps [reset|goal]");
+        shell_error(sh, "Usage: steps [reset|goal [reset]]");
         return -EINVAL;
     }
 
@@ -1158,9 +1168,10 @@ static int cmd_steps(const struct shell *sh, size_t argc, char **argv)
 #ifdef CONFIG_ZSW_TEST_STEP_RESTORE
 #define STEPS_COMMAND_MAX_ARGS 5
 #else
-#define STEPS_COMMAND_MAX_ARGS 1
+#define STEPS_COMMAND_MAX_ARGS 2
 #endif
-SHELL_CMD_ARG_REGISTER(steps, NULL, "Show daily steps, the step goal or queue a hardware reset: steps [reset|goal]",
+SHELL_CMD_ARG_REGISTER(steps, NULL,
+                       "Show daily steps or the step goal, or reset either: steps [reset|goal [reset]]",
                        cmd_steps, 0, STEPS_COMMAND_MAX_ARGS);
 
 static int cmd_event_weather(const struct shell *sh, size_t argc, char **argv)
