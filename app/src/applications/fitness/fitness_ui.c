@@ -24,11 +24,14 @@
 #include <zephyr/sys/util.h>
 
 /* LVGL's chart mapping multiplies the value by the display height in int32_t. */
-#define MAX_HOURLY_CHART_STEPS (INT32_MAX / 240)
+#define MAX_CHART_STEPS (INT32_MAX / 240)
+/* Keeps the middle label of the weekly scale on a whole thousand. */
+#define WEEKLY_CHART_TICK_STEPS 2000
 
 static lv_obj_t *root_page = NULL;
 static lv_obj_t *ui_step_progress_label = NULL;
 static lv_obj_t *ui_weekly_chart = NULL;
+static lv_obj_t *ui_weekly_scale = NULL;
 static lv_obj_t *ui_step_goal_arc = NULL;
 static lv_obj_t *ui_today_progress_label = NULL;
 static lv_obj_t *ui_today_goal_arc = NULL;
@@ -38,6 +41,7 @@ static lv_chart_series_t *ui_today_chart_series = NULL;
 static const char *const *chart_bar_names;
 static bool weekly_valid[7];
 static int32_t selected_weekday = LV_CHART_POINT_NONE;
+static uint32_t step_goal;
 static lv_obj_t *today_tile;
 static lv_obj_t *weekly_tile;
 static lv_obj_t *today_button;
@@ -202,7 +206,7 @@ static void create_today_chart(lv_obj_t *page)
     lv_obj_align(ui_today_progress_label, LV_ALIGN_TOP_MID, 0, 29);
     lv_obj_set_style_text_color(ui_today_progress_label, zsw_color_blue(), 0);
     lv_obj_set_style_text_font(ui_today_progress_label, &lv_font_montserrat_18, 0);
-    lv_label_set_text(ui_today_progress_label, "- / 10000");
+    lv_label_set_text_fmt(ui_today_progress_label, "- / %" PRIu32, step_goal);
 
     ui_today_chart = lv_chart_create(page);
     lv_obj_set_size(ui_today_chart, 180, 90);
@@ -237,7 +241,7 @@ static void create_today_chart(lv_obj_t *page)
     lv_obj_center(ui_today_goal_arc);
     lv_obj_clear_flag(ui_today_goal_arc, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK |
                       LV_OBJ_FLAG_CLICK_FOCUSABLE);
-    lv_arc_set_range(ui_today_goal_arc, 0, 10000);
+    lv_arc_set_range(ui_today_goal_arc, 0, step_goal);
     lv_arc_set_value(ui_today_goal_arc, 0);
     lv_arc_set_bg_angles(ui_today_goal_arc, 0, 359);
     lv_arc_set_rotation(ui_today_goal_arc, 270);
@@ -259,7 +263,7 @@ static void create_step_chart(lv_obj_t *ui_root_container, uint16_t max_samples)
     lv_obj_set_align(ui_step_progress_label, LV_ALIGN_CENTER);
     lv_obj_set_style_text_color(ui_step_progress_label, zsw_color_blue(), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_font(ui_step_progress_label, &lv_font_montserrat_18, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_label_set_text(ui_step_progress_label, "- / 10000");
+    lv_label_set_text_fmt(ui_step_progress_label, "- / %" PRIu32, step_goal);
 
     ui_weekly_chart = lv_chart_create(ui_root_container);
     lv_obj_set_width(ui_weekly_chart, 231);
@@ -269,17 +273,15 @@ static void create_step_chart(lv_obj_t *ui_root_container, uint16_t max_samples)
     lv_obj_set_align(ui_weekly_chart, LV_ALIGN_CENTER);
     lv_chart_set_type(ui_weekly_chart, LV_CHART_TYPE_BAR);
     lv_chart_set_point_count(ui_weekly_chart, max_samples);
-    lv_chart_set_range(ui_weekly_chart, LV_CHART_AXIS_PRIMARY_Y, 0, 12000);
     lv_chart_set_range(ui_weekly_chart, LV_CHART_AXIS_SECONDARY_Y, 0, 0);
     lv_chart_set_div_line_count(ui_weekly_chart, 0, 0);
 
     // Create a scale for the Y axis (steps)
-    lv_obj_t *scale_y = lv_scale_create(ui_root_container);
-    lv_scale_set_mode(scale_y, LV_SCALE_MODE_VERTICAL_LEFT);
-    lv_scale_set_range(scale_y, 0, 12000);
-    lv_scale_set_label_show(scale_y, true);
-    lv_obj_set_height(scale_y, 120);
-    lv_obj_align_to(scale_y, ui_weekly_chart, LV_ALIGN_OUT_LEFT_MID, -4, 0);
+    ui_weekly_scale = lv_scale_create(ui_root_container);
+    lv_scale_set_mode(ui_weekly_scale, LV_SCALE_MODE_VERTICAL_LEFT);
+    lv_scale_set_label_show(ui_weekly_scale, true);
+    lv_obj_set_height(ui_weekly_scale, 120);
+    lv_obj_align_to(ui_weekly_scale, ui_weekly_chart, LV_ALIGN_OUT_LEFT_MID, -4, 0);
 
     ui_weekly_chart_series_1 = lv_chart_add_series(ui_weekly_chart, zsw_color_blue(),
                                                    LV_CHART_AXIS_PRIMARY_Y);
@@ -297,8 +299,8 @@ static void create_step_chart(lv_obj_t *ui_root_container, uint16_t max_samples)
     lv_obj_set_align(ui_step_goal_arc, LV_ALIGN_CENTER);
     lv_obj_clear_flag(ui_step_goal_arc, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK |
                       LV_OBJ_FLAG_CLICK_FOCUSABLE);      /// Flags
-    lv_arc_set_range(ui_step_goal_arc, 0, 10000);
-    lv_arc_set_value(ui_step_goal_arc, 2000);
+    lv_arc_set_range(ui_step_goal_arc, 0, step_goal);
+    lv_arc_set_value(ui_step_goal_arc, 0);
     lv_arc_set_bg_angles(ui_step_goal_arc, 0, 359);
     lv_arc_set_rotation(ui_step_goal_arc, 270);
     lv_obj_set_style_pad_left(ui_step_goal_arc, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -337,11 +339,29 @@ static void create_step_chart(lv_obj_t *ui_root_container, uint16_t max_samples)
     lv_obj_add_event_cb(ui_weekly_chart, event_cb, LV_EVENT_ALL, NULL);
 }
 
-void fitness_ui_show(lv_obj_t *root, lv_group_t *group, uint16_t max_samples)
+/* LVGL does not clip bars, so the range must cover the goal and every shown day. */
+static void update_weekly_range(void)
+{
+    uint32_t max_steps = MIN(step_goal, MAX_CHART_STEPS);
+    int32_t *values = lv_chart_get_y_array(ui_weekly_chart, ui_weekly_chart_series_1);
+
+    for (uint32_t i = 0; i < lv_chart_get_point_count(ui_weekly_chart); i++) {
+        if (weekly_valid[i]) {
+            max_steps = MAX(max_steps, (uint32_t)values[i]);
+        }
+    }
+    max_steps = ROUND_UP(max_steps, WEEKLY_CHART_TICK_STEPS);
+    lv_chart_set_range(ui_weekly_chart, LV_CHART_AXIS_PRIMARY_Y, 0, max_steps);
+    lv_scale_set_range(ui_weekly_scale, 0, max_steps);
+}
+
+void fitness_ui_show(lv_obj_t *root, lv_group_t *group, uint16_t max_samples, uint32_t goal)
 {
     assert(root_page == NULL);
     assert(max_samples > 0 && max_samples <= ARRAY_SIZE(weekly_valid));
+    assert(goal > 0);
 
+    step_goal = goal;
     root_page = lv_obj_create(root);
     lv_obj_set_style_border_width(root_page, 0, LV_PART_MAIN);
     lv_obj_set_size(root_page, LV_PCT(100), LV_PCT(100));
@@ -361,6 +381,7 @@ void fitness_ui_show(lv_obj_t *root, lv_group_t *group, uint16_t max_samples)
     weekly_tile = lv_tileview_add_tile(tileview, 1, 0, LV_DIR_HOR);
     create_today_chart(today_tile);
     create_step_chart(weekly_tile, max_samples);
+    update_weekly_range();
     weekly_button = create_page_button(today_tile, "Weekly " LV_SYMBOL_RIGHT, weekly_tile, group);
     today_button = create_page_button(weekly_tile, LV_SYMBOL_LEFT " Today", today_tile, group);
     lv_obj_add_event_cb(tileview, page_changed_cb, LV_EVENT_VALUE_CHANGED, group);
@@ -379,8 +400,9 @@ void fitness_ui_set_step_history(const uint32_t *samples, const bool *valid,
     for (int i = 0; i < num_samples; i++) {
         weekly_valid[i] = valid[i];
         lv_chart_set_value_by_id(ui_weekly_chart, ui_weekly_chart_series_1, i,
-                                 valid[i] ? MIN(samples[i], INT32_MAX - 1) : LV_CHART_POINT_NONE);
+                                 valid[i] ? MIN(samples[i], MAX_CHART_STEPS) : LV_CHART_POINT_NONE);
     }
+    update_weekly_range();
 }
 
 void fitness_ui_set_hourly_history(const uint32_t *samples, const bool *valid)
@@ -388,13 +410,13 @@ void fitness_ui_set_hourly_history(const uint32_t *samples, const bool *valid)
     uint32_t max_steps = 1;
     for (int i = 0; i < FITNESS_HOURS_PER_DAY; i++) {
         if (valid[i]) {
-            max_steps = MAX(max_steps, MIN(samples[i], MAX_HOURLY_CHART_STEPS));
+            max_steps = MAX(max_steps, MIN(samples[i], MAX_CHART_STEPS));
         }
     }
     lv_chart_set_range(ui_today_chart, LV_CHART_AXIS_PRIMARY_Y, 0, max_steps);
     for (int i = 0; i < FITNESS_HOURS_PER_DAY; i++) {
         lv_chart_set_value_by_id(ui_today_chart, ui_today_chart_series, i,
-                                 valid[i] ? MIN(samples[i], MAX_HOURLY_CHART_STEPS) : LV_CHART_POINT_NONE);
+                                 valid[i] ? MIN(samples[i], MAX_CHART_STEPS) : LV_CHART_POINT_NONE);
     }
 }
 
@@ -402,18 +424,20 @@ void fitness_ui_set_daily_steps(uint32_t steps)
 {
     uint32_t today = lv_chart_get_point_count(ui_weekly_chart) - 1;
     weekly_valid[today] = true;
-    lv_chart_set_value_by_id(ui_weekly_chart, ui_weekly_chart_series_1, today, MIN(steps, INT32_MAX - 1));
-    lv_label_set_text_fmt(ui_step_progress_label, "%" PRIu32 " / 10000", steps);
-    lv_label_set_text_fmt(ui_today_progress_label, "%" PRIu32 " / 10000", steps);
+    lv_chart_set_value_by_id(ui_weekly_chart, ui_weekly_chart_series_1, today, MIN(steps, MAX_CHART_STEPS));
+    update_weekly_range();
+    lv_label_set_text_fmt(ui_step_progress_label, "%" PRIu32 " / %" PRIu32, steps, step_goal);
+    lv_label_set_text_fmt(ui_today_progress_label, "%" PRIu32 " / %" PRIu32, steps, step_goal);
     lv_obj_set_style_text_align(ui_step_progress_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_arc_set_value(ui_step_goal_arc, MIN(steps, 10000));
-    lv_arc_set_value(ui_today_goal_arc, MIN(steps, 10000));
+    lv_arc_set_value(ui_step_goal_arc, MIN(steps, step_goal));
+    lv_arc_set_value(ui_today_goal_arc, MIN(steps, step_goal));
 }
 
 void fitness_ui_remove(void)
 {
     lv_obj_del(root_page);
     root_page = NULL;
+    ui_weekly_scale = NULL;
     chart_bar_names = NULL;
     today_tile = NULL;
     weekly_tile = NULL;

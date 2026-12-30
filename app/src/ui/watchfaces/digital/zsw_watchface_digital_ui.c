@@ -23,6 +23,7 @@
 #include "applications/watchface/watchface_app.h"
 #include "ui/watchfaces/zsw_watchface_anim.h"
 #include "ui/watchfaces/zsw_ui_notification_area.h"
+#include "sensors/zsw_step_counter.h"
 
 LOG_MODULE_REGISTER(watchface_digital, LOG_LEVEL_WRN);
 
@@ -338,7 +339,7 @@ static void watchface_show(lv_obj_t *parent, watchface_app_evt_listener evt_cb, 
     lv_obj_set_style_arc_color(ui_step_arc, lv_color_hex(0x9D3BE0), LV_PART_INDICATOR | LV_STATE_DEFAULT);
     lv_obj_set_style_arc_opa(ui_step_arc, 255, LV_PART_INDICATOR | LV_STATE_DEFAULT);
     lv_obj_set_style_arc_width(ui_step_arc, 3, LV_PART_INDICATOR | LV_STATE_DEFAULT);
-    lv_arc_set_range(ui_step_arc, 0, 10000);
+    lv_arc_set_range(ui_step_arc, 0, zsw_step_counter_get_goal());
 
     lv_obj_set_style_bg_color(ui_step_arc, lv_color_hex(0xFFFFFF), LV_PART_KNOB | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_opa(ui_step_arc, 0, LV_PART_KNOB | LV_STATE_DEFAULT);
@@ -491,6 +492,7 @@ static void watchface_set_step(int32_t steps, int32_t distance, int32_t kcal)
     if (!root_page) {
         return;
     }
+    lv_arc_set_range(ui_step_arc, 0, zsw_step_counter_get_goal());
     zsw_watchface_anim_set_arc(ui_step_arc, steps);
     lv_label_set_text_fmt(ui_step_arc_label, "%d", steps);
 }

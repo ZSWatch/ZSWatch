@@ -21,7 +21,7 @@
 #include <inttypes.h>
 #include <lvgl.h>
 
-void fitness_ui_show(lv_obj_t *root, lv_group_t *group, uint16_t max_samples);
+void fitness_ui_show(lv_obj_t *root, lv_group_t *group, uint16_t max_samples, uint32_t goal);
 
 void fitness_ui_set_step_history(const uint32_t *samples, const bool *valid,
                                  const char *const *weekday_names, uint16_t num_samples);

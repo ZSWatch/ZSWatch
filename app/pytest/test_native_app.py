@@ -423,6 +423,136 @@ class TestFitnessHourly:
         assert valid[11] and steps[11] == 50
 
 
+class _StepDate(ctypes.Structure):
+    _fields_ = [("year", ctypes.c_uint16), ("month", ctypes.c_uint8), ("day", ctypes.c_uint8)]
+
+    def as_tuple(self):
+        return self.year, self.month, self.day
+
+
+class _StepGoalState(ctypes.Structure):
+    _fields_ = [("goal", ctypes.c_uint32), ("last_close", _StepDate), ("next_close", _StepDate)]
+
+
+@pytest.mark.linux_only
+class TestStepGoal:
+    Date = _StepDate
+    State = _StepGoalState
+    IGNORED, HELD, EVALUATED = range(3)
+
+    @pytest.fixture(scope="class")
+    @staticmethod
+    def goal(tmp_path_factory):
+        src = Path(__file__).resolve().parents[1] / "src"
+        library = tmp_path_factory.mktemp("step_goal") / "step_goal.so"
+        subprocess.run(
+            ["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", f"-I{src}",
+             str(src / "sensors" / "zsw_step_goal.c"), "-o", str(library)],
+            check=True,
+        )
+        result = ctypes.CDLL(str(library))
+        result.zsw_step_goal_is_valid.argtypes = [ctypes.c_uint32]
+        result.zsw_step_goal_is_valid.restype = ctypes.c_bool
+        result.zsw_step_goal_date_is_valid.argtypes = [TestStepGoal.Date]
+        result.zsw_step_goal_date_is_valid.restype = ctypes.c_bool
+        result.zsw_step_goal_next.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+        result.zsw_step_goal_next.restype = ctypes.c_uint32
+        result.zsw_step_goal_close.argtypes = [
+            ctypes.POINTER(TestStepGoal.State), ctypes.c_uint32, TestStepGoal.Date, ctypes.c_bool,
+            ctypes.POINTER(TestStepGoal.State),
+        ]
+        result.zsw_step_goal_close.restype = ctypes.c_int
+        return result
+
+    @classmethod
+    def _state(cls, goal, last_close=(0, 0, 0), next_close=(0, 0, 0)):
+        return cls.State(goal, cls.Date(*last_close), cls.Date(*next_close))
+
+    def _close(self, goal, state, steps, date, clean_start):
+        result = self.State()
+        status = goal.zsw_step_goal_close(ctypes.byref(state), steps, self.Date(*date), clean_start,
+                                          ctypes.byref(result))
+        return status, (result.goal, result.last_close.as_tuple(), result.next_close.as_tuple())
+
+    @pytest.mark.parametrize(
+        "current, steps, expected",
+        [
+            (5000, 0, 5000), (5000, 499, 5000), (5000, 500, 4800), (5000, 3999, 4800),
+            (5000, 4000, 5000), (5000, 4999, 5000), (5000, 5000, 5300), (5000, 0xFFFFFFFF, 5300),
+            (5300, 4239, 5000), (5300, 4240, 5300), (4500, 4500, 4700), (4100, 0xFFFFFFFF, 4300),
+            (3000, 500, 3000), (3100, 500, 3000), (19100, 19100, 20000), (20000, 25000, 20000),
+            (0, 9000, 5000), (2900, 9000, 5000), (5050, 9000, 5000), (20100, 9000, 5000),
+        ],
+    )
+    def test_next_goal(self, goal, current, steps, expected):
+        assert goal.zsw_step_goal_next(current, steps) == expected
+
+    def test_goal_returns_after_an_up_and_down_day(self, goal):
+        assert goal.zsw_step_goal_next(5000, 5000) == 5300
+        assert goal.zsw_step_goal_next(5300, 4239) == 5000
+
+    @pytest.mark.parametrize(
+        "value, valid",
+        [(2900, False), (3000, True), (5050, False), (20000, True), (20100, False)],
+    )
+    def test_goal_validation(self, goal, value, valid):
+        assert goal.zsw_step_goal_is_valid(value) == valid
+
+    @pytest.mark.parametrize(
+        "date, valid",
+        [
+            ((2024, 2, 29), True), ((2000, 2, 29), True), ((2023, 2, 29), False), ((2100, 2, 29), False),
+            ((2026, 4, 30), True), ((2026, 4, 31), False), ((2026, 12, 31), True), ((2026, 0, 1), False),
+            ((2026, 13, 1), False), ((2026, 1, 0), False), ((0, 1, 1), False),
+        ],
+    )
+    def test_date_validation(self, goal, date, valid):
+        assert goal.zsw_step_goal_date_is_valid(self.Date(*date)) == valid
+
+    def test_first_close_only_starts_tracking(self, goal):
+        status, result = self._close(goal, self._state(5000), 9000, (2026, 3, 1), True)
+        assert status == self.HELD
+        assert result == (5000, (2026, 3, 1), (2026, 3, 2))
+
+    def test_consecutive_clean_close_adapts(self, goal):
+        state = self._state(5000, (2026, 3, 1), (2026, 3, 2))
+        status, result = self._close(goal, state, 9000, (2026, 3, 2), True)
+        assert status == self.EVALUATED
+        assert result == (5300, (2026, 3, 2), (2026, 3, 3))
+
+    @pytest.mark.parametrize("date, clean_start", [((2026, 3, 2), False), ((2026, 3, 3), True)],
+                             ids=["partial-day", "missed-day"])
+    def test_partial_or_missed_day_holds(self, goal, date, clean_start):
+        state = self._state(5000, (2026, 3, 1), (2026, 3, 2))
+        status, result = self._close(goal, state, 9000, date, clean_start)
+        assert status == self.HELD
+        assert result[0] == 5000
+        assert result[1] == date
+
+    @pytest.mark.parametrize("date", [(2026, 3, 1), (2026, 2, 28), (2025, 12, 31), (2026, 2, 30), (0, 0, 0)],
+                             ids=["duplicate", "older", "older-year", "invalid", "empty"])
+    def test_duplicate_older_or_invalid_close_is_ignored(self, goal, date):
+        state = self._state(5300, (2026, 3, 1), (2026, 3, 2))
+        status, result = self._close(goal, state, 9000, date, True)
+        assert status == self.IGNORED
+        assert result == (5300, (2026, 3, 1), (0, 0, 0))
+
+    @pytest.mark.parametrize(
+        "date, following",
+        [
+            ((2026, 1, 31), (2026, 2, 1)), ((2026, 2, 28), (2026, 3, 1)), ((2024, 2, 28), (2024, 2, 29)),
+            ((2024, 2, 29), (2024, 3, 1)), ((2100, 2, 28), (2100, 3, 1)), ((2026, 4, 30), (2026, 5, 1)),
+            ((2026, 12, 31), (2027, 1, 1)),
+        ],
+    )
+    def test_next_close_crosses_month_and_year(self, goal, date, following):
+        status, result = self._close(goal, self._state(5000), 9000, date, True)
+        assert status == self.HELD
+        assert result[2] == following
+        status, result = self._close(goal, self._state(5000, date, following), 9000, following, True)
+        assert (status, result[0]) == (self.EVALUATED, 5300)
+
+
 @pytest.mark.linux_only
 class TestNativeFloorCounter:
     """Exercise pressure/step fusion with the Altimeter UI closed."""
@@ -693,6 +823,191 @@ class TestNativeFloorCounter:
         # native_sim has no BMI270, so the reset fails and must keep the daily total.
         assert logs.count("IMU step counter reset failed") >= 2, logs
         assert int(self._steps_count(sim).group(1)) == 180
+
+
+@pytest.mark.linux_only
+class TestNativeStepGoal:
+    """Adaptive step goal in the step service. Each test starts with erased settings."""
+
+    GOAL = r"Step goal: (\d+) \(last_close=(\S+) adapt_on=(\S+) storage=(ok|error)\)"
+
+    @staticmethod
+    def _start(request, flash_path=None):
+        exe = _find_exe(request)
+        if not exe:
+            pytest.skip("No native_sim executable found (build or provide --exe-path)")
+        device = NativeSimDevice(exe_path=exe, flash_path=flash_path)
+        try:
+            device.start()
+            assert device.wait_for_log(BOOT_MARKER, timeout=BOOT_TIMEOUT), device.get_logs()
+        except BaseException:
+            device.stop()
+            raise
+        return device
+
+    @pytest.fixture
+    def sim(self, request):
+        device = self._start(request)
+        yield device
+        device.stop()
+
+    def _command(self, sim, command, pattern):
+        return TestNativeFloorCounter._command(sim, command, pattern)
+
+    def _goal(self, sim):
+        match = self._command(sim, "steps goal", self.GOAL)
+        return int(match[1]), match[2], match[3], match[4]
+
+    def _close_day(self, sim, steps, date):
+        self._command(sim, f"event step {steps}", r"Injected cumulative step count:")
+        self._command(sim, f"steps test-daily-reset {date.replace('-', ' ')}", r"Test step reset applied")
+
+    def _wait_for_log(self, sim, text, count=1):
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            logs = sim.get_logs()
+            if logs.count(text) >= count:
+                return
+            assert not sim.has_crash(), logs
+            time.sleep(0.05)
+        pytest.fail(f"Missing {text!r}: {sim.get_logs()}")
+
+    def test_goal_adapts_only_after_a_fully_tracked_day(self, sim):
+        assert self._goal(sim) == (5000, "none", "none", "ok")
+
+        # The boot day may be missing steps, so its close only starts tracking.
+        self._close_day(sim, 9000, "2030-01-01")
+        assert self._goal(sim) == (5000, "2030-01-01", "2030-01-02", "ok")
+
+        self._close_day(sim, 5000, "2030-01-02")
+        assert self._goal(sim) == (5300, "2030-01-02", "2030-01-03", "ok")
+
+        self._close_day(sim, 4239, "2030-01-03")
+        assert self._goal(sim)[0] == 5000
+
+    def test_duplicate_older_and_invalid_closes_are_ignored(self, sim):
+        self._close_day(sim, 9000, "2030-01-01")
+        for date in ("2030-01-01", "2029-12-31", "2030-02-30", "2030-13-01"):
+            self._close_day(sim, 9000, date)
+            assert self._goal(sim) == (5000, "2030-01-01", "none", "ok")
+            self._wait_for_log(sim, f"Step goal ignored close of {date}")
+
+        # The ignored closes leave the next day ambiguous, so it only restarts tracking.
+        self._close_day(sim, 9000, "2030-01-02")
+        assert self._goal(sim) == (5000, "2030-01-02", "2030-01-03", "ok")
+        self._close_day(sim, 9000, "2030-01-03")
+        assert self._goal(sim)[0] == 5300
+
+    @pytest.mark.parametrize(
+        "command, response",
+        [
+            ("event step reset", r"Injected step reset"),
+            ("steps test-sync-reset", r"Test step reset applied"),
+            ("steps reset", r"Step counter reset queued"),
+            ("steps restore 100 today", r"Step restore applied"),
+        ],
+        ids=["imu-reset", "sync-reset", "failed-reset", "restore"],
+    )
+    def test_reset_during_the_day_holds_the_goal(self, sim, command, response):
+        self._close_day(sim, 9000, "2030-01-01")
+        assert self._goal(sim)[2] == "2030-01-02"
+
+        self._command(sim, command, response)
+        if command == "steps reset":
+            # native_sim has no BMI270, so the queued reset fails.
+            self._wait_for_log(sim, "IMU step counter reset failed")
+        assert self._goal(sim) == (5000, "2030-01-01", "none", "ok")
+
+        self._close_day(sim, 9000, "2030-01-02")
+        assert self._goal(sim) == (5000, "2030-01-02", "2030-01-03", "ok")
+        self._close_day(sim, 9000, "2030-01-03")
+        assert self._goal(sim)[0] == 5300
+
+    def test_missed_day_holds_the_goal(self, sim):
+        self._close_day(sim, 9000, "2030-01-01")
+        self._close_day(sim, 9000, "2030-01-03")
+        assert self._goal(sim) == (5000, "2030-01-03", "2030-01-04", "ok")
+
+    def test_save_failure_keeps_the_goal(self, sim):
+        self._close_day(sim, 9000, "2030-01-01")
+        self._command(sim, "steps goal test-save-fail on", r"Step goal save failure on")
+        self._close_day(sim, 9000, "2030-01-02")
+        self._wait_for_log(sim, "Failed to save step goal, keeping 5000: -5")
+        assert self._goal(sim) == (5000, "2030-01-02", "2030-01-03", "ok")
+
+        self._command(sim, "steps goal test-save-fail off", r"Step goal save failure off")
+        self._close_day(sim, 9000, "2030-01-03")
+        assert self._goal(sim)[0] == 5300
+
+    def test_unreadable_goal_is_not_overwritten(self, sim):
+        self._command(sim, "steps goal test-corrupt", r"Malformed step goal stored")
+        # Restoring re-runs the step service init, which reloads the stored goal.
+        self._command(sim, "steps restore 0 today", r"Step restore applied")
+        self._wait_for_log(sim, "Unreadable step goal kept in storage, using 5000: -22")
+        assert self._goal(sim) == (5000, "none", "none", "error")
+
+        self._command(sim, "steps goal test-set 6000", r"Failed to set step goal: -13")
+        self._close_day(sim, 9000, "2030-01-01")
+        self._close_day(sim, 9000, "2030-01-02")
+        self._wait_for_log(sim, "Failed to save step goal, keeping 5000: -13", count=2)
+        assert self._goal(sim) == (5000, "2030-01-02", "2030-01-03", "error")
+
+    def test_reset_unreadable_goal(self, sim):
+        self._command(sim, "steps goal test-corrupt", r"Malformed step goal stored")
+        self._command(sim, "steps restore 0 today", r"Step restore applied")
+        assert self._goal(sim) == (5000, "none", "none", "error")
+
+        # An explicit reset replaces the unreadable record, so goal saves work again.
+        self._command(sim, "steps goal reset", r"Step goal reset to 5000")
+        assert self._goal(sim) == (5000, "none", "none", "ok")
+        self._command(sim, "steps goal test-set 6000", r"Step goal set")
+        self._command(sim, "steps restore 0 today", r"Step restore applied")
+        assert self._goal(sim) == (6000, "none", "none", "ok")
+
+    def test_failed_goal_reset_keeps_the_goal(self, sim):
+        self._close_day(sim, 9000, "2030-01-01")
+        self._close_day(sim, 9000, "2030-01-02")
+        self._command(sim, "steps goal test-save-fail on", r"Step goal save failure on")
+        self._command(sim, "steps goal reset", r"Failed to reset step goal: -5")
+        self._wait_for_log(sim, "Failed to reset step goal, keeping 5300: -5")
+        assert self._goal(sim) == (5300, "2030-01-02", "2030-01-03", "ok")
+
+    def test_goal_reset_is_saved(self, request, tmp_path):
+        flash_path = tmp_path / "flash.bin"
+        sim = self._start(request, flash_path)
+        try:
+            self._close_day(sim, 9000, "2030-01-01")
+            self._close_day(sim, 9000, "2030-01-02")
+            # The close dates stay, so tonight's close still adapts the goal.
+            self._command(sim, "steps goal reset", r"Step goal reset to 5000")
+            assert self._goal(sim) == (5000, "2030-01-02", "2030-01-03", "ok")
+        finally:
+            sim.stop()
+
+        sim = self._start(request, flash_path)
+        try:
+            assert self._goal(sim) == (5000, "2030-01-02", "none", "ok")
+        finally:
+            sim.stop()
+
+    def test_goal_survives_restart(self, request, tmp_path):
+        flash_path = tmp_path / "flash.bin"
+        sim = self._start(request, flash_path)
+        try:
+            self._close_day(sim, 9000, "2030-01-01")
+            self._close_day(sim, 9000, "2030-01-02")
+            assert self._goal(sim) == (5300, "2030-01-02", "2030-01-03", "ok")
+        finally:
+            sim.stop()
+
+        sim = self._start(request, flash_path)
+        try:
+            # A restart may lose steps, so the next close does not adapt the goal.
+            assert self._goal(sim) == (5300, "2030-01-02", "none", "ok")
+            self._close_day(sim, 1000, "2030-01-03")
+            assert self._goal(sim) == (5300, "2030-01-03", "2030-01-04", "ok")
+        finally:
+            sim.stop()
 
 
 # ── BLE tests ────────────────────────────────────────────────

@@ -448,7 +448,7 @@ static void fitness_app_start(lv_obj_t *root, lv_group_t *group)
         current_total = &steps.daily_steps;
     }
 
-    fitness_ui_show(root, group, DAYS_IN_WEEK);
+    fitness_ui_show(root, group, DAYS_IN_WEEK, zsw_step_counter_get_goal());
     get_step_today(&time_after_read, current_total, hourly_history, hourly_valid);
     fitness_ui_set_hourly_history(hourly_history, hourly_valid);
     if (get_step_week(&time_after_read, daily_history, daily_valid, weekday_names) == 0) {

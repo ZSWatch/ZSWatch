@@ -17,9 +17,20 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "events/step_count_event.h"
+
+typedef struct {
+    uint32_t goal;
+    /* Last handled daily close, all zero when none. */
+    zsw_step_date_t last_close;
+    /* Close that will adapt the goal if nothing resets the counter first, all zero when none. */
+    zsw_step_date_t adapt_on;
+    /* False when the stored goal could not be read, so it is kept and never overwritten. */
+    bool storage_ok;
+} zsw_step_goal_status_t;
 
 /**
  * @brief Restore today's step total before zsw_step_counter_init().
@@ -42,8 +53,21 @@ int zsw_step_counter_test_restore(uint32_t steps, zsw_step_date_t sample_date);
 /** @brief Simulate a successful reset whose IMU notification was not delivered. */
 int zsw_step_counter_test_sync_reset(void);
 
-/** @brief Simulate a successful daily reset for native tests. */
-int zsw_step_counter_test_daily_reset(void);
+/**
+ * @brief Simulate a successful daily reset for native tests.
+ *
+ * @param closed_date Date of the closed day, or NULL for today.
+ */
+int zsw_step_counter_test_daily_reset(const zsw_step_date_t *closed_date);
+
+/** @brief Save and apply a goal without changing the handled close dates. */
+int zsw_step_counter_test_set_goal(uint32_t goal);
+
+/** @brief Make goal saves fail until called again with false. */
+void zsw_step_counter_test_fail_goal_save(bool fail);
+
+/** @brief Store a malformed goal record. It is read on the next init. */
+int zsw_step_counter_test_corrupt_goal(void);
 #endif
 
 /** @brief Subscribe to raw IMU step events and publish the restored total. */
@@ -55,3 +79,23 @@ int zsw_step_counter_init(void);
  * @return 0 when the reset work was queued, or a negative errno code.
  */
 int zsw_step_counter_reset(void);
+
+/**
+ * @brief Today's adaptive step goal.
+ *
+ * The goal changes only when a fully tracked day is closed by the daily reset.
+ * Never blocks, so it is safe from step count listeners.
+ */
+uint32_t zsw_step_counter_get_goal(void);
+
+/** @brief Read the goal state for diagnostics. */
+void zsw_step_counter_get_goal_status(zsw_step_goal_status_t *status);
+
+/**
+ * @brief Save the default goal and use it from now on.
+ *
+ * Also replaces a stored goal that could not be read. Blocks while the goal is saved.
+ *
+ * @return 0 on success, or a negative errno code and the goal is unchanged.
+ */
+int zsw_step_counter_reset_goal(void);
