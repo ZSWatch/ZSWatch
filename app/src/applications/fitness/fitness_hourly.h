@@ -26,10 +26,12 @@ typedef struct {
     uint32_t checkpoints[FITNESS_HOURS_PER_DAY];
     uint32_t valid;
     uint32_t ambiguous;
+    uint32_t reset_intervals;
 } fitness_hourly_history_t;
 
 void fitness_hourly_add(fitness_hourly_history_t *history, uint8_t hour, uint8_t minute,
                         uint8_t second, uint32_t steps);
+void fitness_hourly_add_reset(fitness_hourly_history_t *history, uint8_t hour, uint8_t minute);
 void fitness_hourly_get(const fitness_hourly_history_t *history, uint8_t current_hour,
                         const uint32_t *current_total,
                         uint32_t steps[FITNESS_HOURS_PER_DAY], bool valid[FITNESS_HOURS_PER_DAY]);

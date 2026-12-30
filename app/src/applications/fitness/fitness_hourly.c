@@ -37,6 +37,18 @@ void fitness_hourly_add(fitness_hourly_history_t *history, uint8_t hour, uint8_t
     }
 }
 
+void fitness_hourly_add_reset(fitness_hourly_history_t *history, uint8_t hour, uint8_t minute)
+{
+    if (hour >= FITNESS_HOURS_PER_DAY || minute >= 60) {
+        return;
+    }
+
+    history->reset_intervals |= UINT32_C(1) << hour;
+    if (hour > 0 && minute < CHECKPOINT_DELAY_MINUTES) {
+        history->reset_intervals |= UINT32_C(1) << (hour - 1);
+    }
+}
+
 void fitness_hourly_get(const fitness_hourly_history_t *history, uint8_t current_hour,
                         const uint32_t *current_total,
                         uint32_t steps[FITNESS_HOURS_PER_DAY], bool valid[FITNESS_HOURS_PER_DAY])
@@ -51,7 +63,8 @@ void fitness_hourly_get(const fitness_hourly_history_t *history, uint8_t current
         }
 
         uint32_t mask = (UINT32_C(3) << hour);
-        if ((available & mask) == mask && history->checkpoints[hour + 1] >= history->checkpoints[hour]) {
+        if (!(history->reset_intervals & (UINT32_C(1) << hour)) &&
+            (available & mask) == mask && history->checkpoints[hour + 1] >= history->checkpoints[hour]) {
             steps[hour] = history->checkpoints[hour + 1] - history->checkpoints[hour];
             valid[hour] = true;
         }
@@ -59,6 +72,7 @@ void fitness_hourly_get(const fitness_hourly_history_t *history, uint8_t current
 
     if (current_total != NULL && current_hour < FITNESS_HOURS_PER_DAY &&
         (available & (UINT32_C(1) << current_hour)) &&
+        !(history->reset_intervals & (UINT32_C(1) << current_hour)) &&
         *current_total >= history->checkpoints[current_hour]) {
         steps[current_hour] = *current_total - history->checkpoints[current_hour];
         valid[current_hour] = true;

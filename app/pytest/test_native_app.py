@@ -277,6 +277,40 @@ class TestNativeSim:
         assert not sim.has_crash(), sim.get_logs()
         sim.shell_command("app close")
 
+    def test_fitness_reset_invalidates_hourly_history(self, sim):
+        def command(text, expected):
+            start = len(sim.get_shell_output())
+            sim.shell_command(text)
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                output = sim.get_shell_output()[start:]
+                if expected in output:
+                    return output
+                if "command not found" in output and text == "fitness_test_checkpoint":
+                    pytest.skip("Fitness checkpoint injection requires boards/test_mode.conf")
+                time.sleep(0.05)
+            pytest.fail(f"{text!r} did not produce {expected!r}: {output}")
+
+        command("event time 18 0", "Injected time:")
+        command("event step 100", "Injected cumulative step count:")
+        command("fitness_test_checkpoint", "Added test Fitness checkpoint")
+        command("event time 18 30", "Injected time:")
+        command("event step 150", "Injected cumulative step count:")
+        command("steps test-sync-reset", "Test step reset applied")
+        command("event step 166", "Injected cumulative step count:")
+        assert "Hour 18: unknown" in command("fitness_test_hourly", "Hour 23:")
+        command("fitness_test_reload", "Reloaded Fitness history")
+        assert "Hour 18: unknown" in command("fitness_test_hourly", "Hour 23:")
+
+        command("event time 19 0", "Injected time:")
+        command("event step 200", "Injected cumulative step count:")
+        command("fitness_test_checkpoint", "Added test Fitness checkpoint")
+        command("event time 19 30", "Injected time:")
+        command("event step 250", "Injected cumulative step count:")
+        output = command("fitness_test_hourly", "Hour 23:")
+        assert "Hour 18: unknown" in output
+        assert "Hour 19: 50" in output
+
 
 @pytest.mark.linux_only
 class TestFitnessHourly:
@@ -285,6 +319,7 @@ class TestFitnessHourly:
             ("checkpoints", ctypes.c_uint32 * 24),
             ("valid", ctypes.c_uint32),
             ("ambiguous", ctypes.c_uint32),
+            ("reset_intervals", ctypes.c_uint32),
         ]
 
     @pytest.fixture(scope="class")
@@ -307,8 +342,12 @@ class TestFitnessHourly:
             ctypes.POINTER(ctypes.c_uint32),
             ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_bool),
         ]
+        result.fitness_hourly_add_reset.argtypes = [
+            ctypes.POINTER(TestFitnessHourly.History), ctypes.c_uint8, ctypes.c_uint8,
+        ]
         result.fitness_hourly_add.restype = None
         result.fitness_hourly_get.restype = None
+        result.fitness_hourly_add_reset.restype = None
         return result
 
     def test_completed_hours_and_known_zero(self, hourly):
@@ -364,6 +403,24 @@ class TestFitnessHourly:
         hourly.fitness_hourly_add(ctypes.byref(history), 23, 0, 1, 100)
         hourly.fitness_hourly_get(ctypes.byref(history), 23, ctypes.byref(total), steps, valid)
         assert not valid[23]
+
+    @pytest.mark.parametrize("reset_minute, previous_valid", [(0, False), (1, False), (2, True), (30, True)])
+    def test_reset_invalidates_affected_intervals(self, hourly, reset_minute, previous_valid):
+        history = self.History()
+        for hour, total in [(9, 0), (10, 100), (11, 200), (12, 250)]:
+            hourly.fitness_hourly_add(ctypes.byref(history), hour, 0, 0, total)
+        hourly.fitness_hourly_add_reset(ctypes.byref(history), 10, reset_minute)
+        steps = (ctypes.c_uint32 * 24)()
+        valid = (ctypes.c_bool * 24)()
+        total = ctypes.c_uint32(225)
+
+        hourly.fitness_hourly_get(ctypes.byref(history), 10, ctypes.byref(total), steps, valid)
+        assert valid[9] == previous_valid
+        assert not valid[10]
+        hourly.fitness_hourly_get(ctypes.byref(history), 12, None, steps, valid)
+        assert valid[9] == previous_valid
+        assert not valid[10]
+        assert valid[11] and steps[11] == 50
 
 
 @pytest.mark.linux_only

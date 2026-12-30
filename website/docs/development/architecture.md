@@ -211,8 +211,8 @@ today's step count and a snapshot of hourly intervals, including the current hou
 when its starting checkpoint is available. The snapshot updates when Fitness is
 reopened. Swipe horizontally to see the previous six calendar days and today's
 count. Missing hourly checkpoints and days without samples are shown as unknown,
-not zero. Manual resets only change the current daily total and do not alter
-Fitness history.
+not zero. Resets are saved in Fitness history; hourly intervals crossing a reset
+are shown as unknown because their full step count cannot be reconstructed.
 
 The Altimeter retains calibration, altitude calculation, charts, and UI. It supplies
 ambient temperature to the counter; sea-level calibration does not count as a climb.

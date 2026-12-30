@@ -224,7 +224,7 @@ static void create_today_chart(lv_obj_t *page)
         lv_obj_t *label = lv_label_create(page);
         lv_obj_set_style_text_font(label, &lv_font_montserrat_12, 0);
         lv_label_set_text(label, labels[i]);
-        lv_obj_align(label, LV_ALIGN_CENTER, -78 + i * 39, 50);
+        lv_obj_align(label, LV_ALIGN_CENTER, -90 + i * 45, 50);
     }
 
     lv_obj_t *title = lv_label_create(page);

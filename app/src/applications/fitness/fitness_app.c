@@ -40,6 +40,9 @@ LOG_MODULE_REGISTER(fitness_app, LOG_LEVEL_INF);
 #define SETTING_FITNESS_HIST_KEY    "fitness/step/hist"
 #define SAMPLE_INTERVAL_MIN         60
 #define MAX_SAMPLES                 (7 * 24) // Shared by hourly and closed-day samples
+// Out-of-range seconds encode sample types without changing the persisted sample size.
+#define RESET_SAMPLE_SECOND_OFFSET  60
+#define CLOSED_SAMPLE_SECOND_OFFSET 120
 
 typedef struct minimal_zsw_timeval {
     // Same structure as zsw_timeval_t, but with smaller types and without tm_isdst and nanoseconds
@@ -63,6 +66,7 @@ static void fitness_app_stop(void);
 
 static void step_sample_work(struct k_work *work);
 static void save_closed_day_work(struct k_work *work);
+static void save_reset_sample_work(struct k_work *work);
 static void step_count_listener(const struct zbus_channel *chan);
 
 ZSW_LV_IMG_DECLARE(fitness);
@@ -83,6 +87,7 @@ static zsw_step_count_event_t pending_closed_day;
 
 K_WORK_DELAYABLE_DEFINE(sample_step_work, step_sample_work);
 K_WORK_DEFINE(save_closed_day_work_item, save_closed_day_work);
+K_WORK_DEFINE(save_reset_sample_work_item, save_reset_sample_work);
 
 ZBUS_CHAN_DECLARE(step_count_chan);
 ZBUS_LISTENER_DEFINE(fitness_step_count_listener, step_count_listener);
@@ -115,6 +120,25 @@ static int save_step_sample(const zsw_step_sample_t *sample)
 static void step_count_listener(const struct zbus_channel *chan)
 {
     const zsw_step_count_event_t *event = zbus_chan_const_msg(chan);
+    if (event->reason != ZSW_STEP_COUNT_REASON_RESET &&
+        event->reason != ZSW_STEP_COUNT_REASON_RESET_DAILY) {
+        return;
+    }
+
+    zsw_timeval_t now;
+    zsw_step_sample_t sample = {0};
+    zsw_clock_get_time(&now);
+    timeval_to_minimal_timeval(&now, &sample.time);
+    sample.time.tm_sec += RESET_SAMPLE_SECOND_OFFSET;
+
+    k_mutex_lock(&fitness_history_lock, K_FOREVER);
+    zsw_history_add(&fitness_history_context, &sample);
+    k_mutex_unlock(&fitness_history_lock);
+    int ret = k_work_submit(&save_reset_sample_work_item);
+    if (ret < 0) {
+        LOG_ERR("Failed to queue reset step sample save: %d", ret);
+    }
+
     if (event->reason != ZSW_STEP_COUNT_REASON_RESET_DAILY) {
         return;
     }
@@ -123,9 +147,21 @@ static void step_count_listener(const struct zbus_channel *chan)
     pending_closed_day = *event;
     k_spin_unlock(&closed_day_lock, key);
 
-    int ret = k_work_submit(&save_closed_day_work_item);
+    ret = k_work_submit(&save_closed_day_work_item);
     if (ret < 0) {
         LOG_ERR("Failed to queue closed-day step sample: %d", ret);
+    }
+}
+
+static void save_reset_sample_work(struct k_work *work)
+{
+    ARG_UNUSED(work);
+
+    k_mutex_lock(&fitness_history_lock, K_FOREVER);
+    int ret = zsw_history_save(&fitness_history_context);
+    k_mutex_unlock(&fitness_history_lock);
+    if (ret != 0) {
+        LOG_ERR("Failed to save reset step sample: %d", ret);
     }
 }
 
@@ -163,7 +199,7 @@ static void save_closed_day_work(struct k_work *work)
 
     zsw_step_sample_t sample = {
         .time = {
-            .tm_sec = 59,
+            .tm_sec = 59 + CLOSED_SAMPLE_SECOND_OFFSET,
             .tm_min = 59,
             .tm_hour = 23,
             .tm_mday = date.day,
@@ -247,6 +283,27 @@ static int fitness_test_checkpoint(const struct shell *shell, size_t argc, char 
 
 SHELL_CMD_ARG_REGISTER(fitness_test_checkpoint, NULL, "Add an in-memory Fitness checkpoint",
                        fitness_test_checkpoint, 1, 0);
+
+static int fitness_test_reload(const struct shell *shell, size_t argc, char **argv)
+{
+    ARG_UNUSED(argc);
+    ARG_UNUSED(argv);
+
+    struct k_work_sync sync;
+    k_work_flush(&save_reset_sample_work_item, &sync);
+    k_mutex_lock(&fitness_history_lock, K_FOREVER);
+    int ret = zsw_history_load(&fitness_history_context);
+    k_mutex_unlock(&fitness_history_lock);
+    if (ret != 0) {
+        shell_error(shell, "Failed to reload Fitness history: %d", ret);
+        return ret;
+    }
+    shell_print(shell, "Reloaded Fitness history");
+    return 0;
+}
+
+SHELL_CMD_ARG_REGISTER(fitness_test_reload, NULL, "Reload Fitness history",
+                       fitness_test_reload, 1, 0);
 #endif
 
 static int get_step_week(const zsw_timeval_t *now, uint32_t steps[DAYS_IN_WEEK - 1],
@@ -315,19 +372,59 @@ static void get_step_today(const zsw_timeval_t *now, const uint32_t *current_tot
     for (int i = 0; i < num_samples; i++) {
         zsw_step_sample_t sample;
         zsw_history_get(&fitness_history_context, &sample, i);
+        if (sample.time.tm_sec >= CLOSED_SAMPLE_SECOND_OFFSET) {
+            continue;
+        }
+        bool reset = sample.time.tm_sec >= RESET_SAMPLE_SECOND_OFFSET;
+        uint8_t second = reset ? sample.time.tm_sec - RESET_SAMPLE_SECOND_OFFSET : sample.time.tm_sec;
         if (sample_matches_date(&sample, &today) &&
             (sample.time.tm_hour < now->tm.tm_hour ||
              (sample.time.tm_hour == now->tm.tm_hour &&
               (sample.time.tm_min < now->tm.tm_min ||
-               (sample.time.tm_min == now->tm.tm_min && sample.time.tm_sec <= now->tm.tm_sec))))) {
-            fitness_hourly_add(&history, sample.time.tm_hour, sample.time.tm_min,
-                               sample.time.tm_sec, sample.steps);
+               (sample.time.tm_min == now->tm.tm_min && second <= now->tm.tm_sec))))) {
+            if (reset) {
+                fitness_hourly_add_reset(&history, sample.time.tm_hour, sample.time.tm_min);
+            } else {
+                fitness_hourly_add(&history, sample.time.tm_hour, sample.time.tm_min, second, sample.steps);
+            }
         }
     }
     k_mutex_unlock(&fitness_history_lock);
 
     fitness_hourly_get(&history, now->tm.tm_hour, current_total, steps, valid);
 }
+
+#ifdef CONFIG_ZSW_TEST_STEP_RESTORE
+static int fitness_test_hourly(const struct shell *shell, size_t argc, char **argv)
+{
+    ARG_UNUSED(argc);
+    ARG_UNUSED(argv);
+
+    zsw_timeval_t now;
+    zsw_step_count_event_t event;
+    uint32_t steps[FITNESS_HOURS_PER_DAY];
+    bool valid[FITNESS_HOURS_PER_DAY];
+    int ret = zbus_chan_read(&step_count_chan, &event, K_MSEC(100));
+    if (ret != 0) {
+        shell_error(shell, "Failed to read current step count: %d", ret);
+        return ret;
+    }
+
+    zsw_clock_get_time(&now);
+    get_step_today(&now, &event.daily_steps, steps, valid);
+    for (int hour = 0; hour < FITNESS_HOURS_PER_DAY; hour++) {
+        if (valid[hour]) {
+            shell_print(shell, "Hour %d: %u", hour, steps[hour]);
+        } else {
+            shell_print(shell, "Hour %d: unknown", hour);
+        }
+    }
+    return 0;
+}
+
+SHELL_CMD_ARG_REGISTER(fitness_test_hourly, NULL, "Show Fitness hourly history",
+                       fitness_test_hourly, 1, 0);
+#endif
 
 static void fitness_app_start(lv_obj_t *root, lv_group_t *group)
 {
@@ -395,7 +492,7 @@ static int fitness_app_add(void)
     for (int i = zsw_history_samples(&fitness_history_context); i > 0; i--) {
         zsw_step_sample_t sample;
         zsw_history_get(&fitness_history_context, &sample, i - 1);
-        if (sample_matches_date(&sample, &today)) {
+        if (sample.time.tm_sec < CLOSED_SAMPLE_SECOND_OFFSET && sample_matches_date(&sample, &today)) {
             int ret = zsw_step_counter_restore(sample.steps, today);
             if (ret != 0) {
                 LOG_ERR("Failed to restore step count: %d", ret);
