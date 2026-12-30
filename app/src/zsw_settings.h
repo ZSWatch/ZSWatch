@@ -66,5 +66,7 @@ int zsw_settings_erase_all(void);
 
 #define ZSW_SETTINGS_HR_MODE "hr/mode"
 
+#define ZSW_SETTINGS_STEP_GOAL "step/goal"
+
 typedef bool zsw_settings_floor_counter_en_t;
 #define ZSW_SETTINGS_FLOOR_COUNTER_EN "floor/enabled"
