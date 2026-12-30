@@ -52,6 +52,7 @@ typedef enum zsw_imu_evt_type_t {
     ZSW_IMU_EVT_TYPE_NO_MOTION,
     ZSW_IMU_EVT_TYPE_ANY_MOTION,
     ZSW_IMU_EVT_TYPE_STEP_SNAPSHOT,
+    ZSW_IMU_EVT_TYPE_STEP_RESET,
 } zsw_imu_evt_type_t;
 
 typedef enum zsw_imu_data_step_activity_t {
@@ -123,16 +124,16 @@ int zsw_imu_fetch_gyro(int16_t *x, int16_t *y, int16_t *z);
 /** @brief Fetch IMU temperature in Celsius. */
 int zsw_imu_fetch_temperature(float *temperature);
 
-/** @brief Fetch the cumulative step count including the configured offset. */
-int zsw_imu_fetch_num_steps(uint32_t *num_steps);
-
 /** @brief Get the last activity reported by the IMU. */
 int zsw_imu_fetch_step_activity(zsw_imu_data_step_activity_t *activity);
 
-/** @brief Set the fetched step-count offset; raw events and snapshots are unchanged. */
-int zsw_imu_set_step_offset(int starting_step_offset);
-
-/** @brief Reset the hardware step counter and clear the step-count offset. */
+/**
+ * @brief Reset the hardware step counter.
+ *
+ * On success, publish ZSW_IMU_EVT_TYPE_STEP_RESET.
+ * Call only from the system work queue, which also reads and publishes raw step counts,
+ * so that no raw count read before the reset is published after it.
+ */
 int zsw_imu_reset_step_count(void);
 
 /** @brief Release a feature claim; disable the feature after its last release. */

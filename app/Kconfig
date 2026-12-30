@@ -179,6 +179,14 @@ menu "ZSWatch"
               automatically launch that app after boot instead of staying on
               the watchface. Useful for testing a specific app without needing
               to navigate the UI.
+
+        config ZSW_TEST_STEP_RESTORE
+            bool "Enable step-counter restore test command"
+            depends on ZSW_TEST_SKIP_ONBOARDING
+            default n
+            help
+              Enables the test-only "steps restore" shell command for exercising
+              same-day and stale-date step-history restores.
     endmenu
 
     menu "Logging"

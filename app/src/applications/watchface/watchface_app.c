@@ -36,11 +36,10 @@
 #include "watchface_app.h"
 #include "zsw_settings.h"
 #include "ui/utils/zsw_ui_utils.h"
-#include "events/accel_event.h"
 #include "events/battery_event.h"
 #include "events/activity_event.h"
 #include "events/ble_event.h"
-#include "sensors/zsw_imu.h"
+#include "events/step_count_event.h"
 #include "sensors/zsw_pressure_sensor.h"
 #include "drivers/zsw_display_control.h"
 #include "managers/zsw_notification_manager.h"
@@ -75,7 +74,7 @@ static K_MUTEX_DEFINE(bg_file_mutex);
 static const void *watchface_bg_img = NULL;
 
 static void zbus_ble_comm_data_callback(const struct zbus_channel *chan);
-static void zbus_accel_data_callback(const struct zbus_channel *chan);
+static void zbus_step_count_data_callback(const struct zbus_channel *chan);
 static void zbus_battery_sample_data_callback(const struct zbus_channel *chan);
 static void zbus_activity_event_callback(const struct zbus_channel *chan);
 static int settings_load_handler_watchface(const char *key, size_t len, settings_read_cb read_cb, void *cb_arg,
@@ -84,8 +83,9 @@ static int settings_load_handler_watchface(const char *key, size_t len, settings
 ZBUS_CHAN_DECLARE(ble_comm_data_chan);
 ZBUS_LISTENER_DEFINE(watchface_ble_comm_lis, zbus_ble_comm_data_callback);
 
-ZBUS_CHAN_DECLARE(accel_data_chan);
-ZBUS_LISTENER_DEFINE(watchface_accel_lis, zbus_accel_data_callback);
+ZBUS_CHAN_DECLARE(step_count_chan);
+ZBUS_LISTENER_DEFINE(watchface_step_count_lis, zbus_step_count_data_callback);
+ZBUS_CHAN_ADD_OBS(step_count_chan, watchface_step_count_lis, 2);
 
 ZBUS_CHAN_DECLARE(battery_sample_data_chan);
 ZBUS_LISTENER_DEFINE(watchface_battery_event, zbus_battery_sample_data_callback);
@@ -407,7 +407,7 @@ int watchface_app_get_face_info(int index, const lv_img_dsc_t **preview,  const 
 
 static void refresh_ui(void)
 {
-    uint32_t steps;
+    zsw_step_count_event_t steps;
     watchfaces[watchface_settings.watchface_index]->set_ble_connected(is_connected);
     watchfaces[watchface_settings.watchface_index]->set_battery_percent(last_batt_evt.percent, last_batt_evt.mV);
     if (watchfaces[watchface_settings.watchface_index]->set_charging) {
@@ -418,9 +418,12 @@ static void refresh_ui(void)
     if (strlen(last_weather_data.report_text) > 0) {
         notify_weather();
     }
-    if (zsw_imu_fetch_num_steps(&steps) == 0) {
+    int ret = zbus_chan_read(&step_count_chan, &steps, K_NO_WAIT);
+    if (ret == 0) {
         // TODO: Add calculation for distance and kcal
-        watchfaces[watchface_settings.watchface_index]->set_step(steps, 0, 0);
+        watchfaces[watchface_settings.watchface_index]->set_step(steps.daily_steps, 0, 0);
+    } else {
+        LOG_WRN("Failed to read current step count: %d", ret);
     }
     if (strlen(last_music_info.track_name) > 0 && last_music_state.playing) {
         zsw_watchface_dropdown_ui_set_music_info(last_music_info.track_name, last_music_info.artist);
@@ -465,8 +468,6 @@ static void general_work(struct k_work *item)
     struct k_work_delayable *delayable_work = CONTAINER_OF(item, struct k_work_delayable, work);
 
     delayed_work_item_t *the_work = CONTAINER_OF(delayable_work, delayed_work_item_t, work);
-    uint32_t steps;
-
     switch (the_work->type) {
         case OPEN_WATCHFACE: {
             open_watchface();
@@ -474,12 +475,6 @@ static void general_work(struct k_work *item)
         }
         case UPDATE_VALUES: {
             check_notifications();
-
-            // Realtime update of steps
-            if (zsw_imu_fetch_num_steps(&steps) == 0) {
-                // TODO: Add calculation for distance and kcal
-                watchfaces[watchface_settings.watchface_index]->set_step(steps, 0, 0);
-            }
             __ASSERT(0 <= k_work_schedule(&update_work.work, K_SECONDS(1)), "FAIL update_work");
             break;
         }
@@ -653,14 +648,12 @@ static void zbus_ble_comm_data_callback(const struct zbus_channel *chan)
     }
 }
 
-static void zbus_accel_data_callback(const struct zbus_channel *chan)
+static void zbus_step_count_data_callback(const struct zbus_channel *chan)
 {
     if (running && !is_suspended) {
-        const struct accel_event *event = zbus_chan_const_msg(chan);
-        if (event->data.type == ZSW_IMU_EVT_TYPE_STEP) {
-            // TODO: Add calculation for distance and kcal
-            watchfaces[watchface_settings.watchface_index]->set_step(event->data.data.step.count, 0, 0);
-        }
+        const zsw_step_count_event_t *event = zbus_chan_const_msg(chan);
+        // TODO: Add calculation for distance and kcal
+        watchfaces[watchface_settings.watchface_index]->set_step(event->daily_steps, 0, 0);
     }
 }
 

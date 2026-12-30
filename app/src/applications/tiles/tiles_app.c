@@ -31,14 +31,14 @@
 #include "events/ble_event.h"
 #include "events/battery_event.h"
 #include "events/music_event.h"
+#include "events/step_count_event.h"
 #include "managers/zsw_app_manager.h"
 #include "managers/zsw_hr_manager.h"
-#include "sensors/zsw_imu.h"
+#include "sensors/zsw_step_counter.h"
 
 LOG_MODULE_REGISTER(tiles_app, CONFIG_ZSW_TILES_APP_LOG_LEVEL);
 
 #define REFRESH_INTERVAL_MS 1000
-#define STEP_GOAL           10000
 
 static void tiles_app_start(lv_obj_t *root, lv_group_t *group);
 static void tiles_app_stop(void);
@@ -48,6 +48,7 @@ static void on_ble_data(const struct zbus_channel *chan);
 ZBUS_CHAN_DECLARE(ble_comm_data_chan);
 ZBUS_CHAN_DECLARE(battery_sample_data_chan);
 ZBUS_CHAN_DECLARE(music_control_data_chan);
+ZBUS_CHAN_DECLARE(step_count_chan);
 ZBUS_LISTENER_DEFINE(tiles_app_ble_lis, on_ble_data);
 ZBUS_CHAN_ADD_OBS(ble_comm_data_chan, tiles_app_ble_lis, 1);
 
@@ -99,9 +100,14 @@ static void collect(void)
     memcpy(&data, &cache, sizeof(data));
     k_spin_unlock(&cache_lock, key);
 
-    data.step_goal = STEP_GOAL;
-    if (zsw_imu_fetch_num_steps(&data.steps) != 0) {
+    data.step_goal = zsw_step_counter_get_goal();
+    zsw_step_count_event_t steps;
+    int ret = zbus_chan_read(&step_count_chan, &steps, K_MSEC(10));
+    if (ret == 0) {
+        data.steps = steps.daily_steps;
+    } else {
         data.steps = 0;
+        LOG_WRN("Failed to read current step count: %d", ret);
     }
 
     struct battery_sample_event battery;

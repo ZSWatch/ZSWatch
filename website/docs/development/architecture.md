@@ -115,6 +115,7 @@ Key rules:
 | `periodic_event_100ms_chan` | Tick | Timer → Subscribers | 100 ms periodic event |
 | `periodic_event_1s_chan` | Tick | Timer → Subscribers | 1-second periodic event |
 | `periodic_event_10s_chan` | Tick | Timer → Subscribers | 10-second periodic event |
+| `step_count_chan` | Daily step total, reset reason, and optional closed-day sample | Step Counter → Consumers | Restored total and updates derived from raw cumulative IMU step events |
 | `zsw_notification_mgr_chan` | Notification | Notif Mgr → Apps | New notification received |
 | `zsw_notification_mgr_remove_chan` | Notification ID | Notif Mgr → Apps | Notification dismissed/removed |
 | `voice_memo_event_chan` | Voice memo event | Recording Mgr → Apps | Voice memo recorded/deleted/list updated |
@@ -197,10 +198,55 @@ The IMU owns step/activity detection and one-second cumulative step snapshots.
 Snapshots read the existing count, not additional steps, and cannot start an episode
 by themselves.
 
+The step counter service owns the daily total: it combines raw cumulative IMU
+step events with the same-day total restored from Fitness history, and publishes
+`RESTORED`, `UPDATE`, `RESET`, and `RESET_DAILY` events. Consumers read the
+service channel rather than fetching step counts from the IMU. Fitness owns
+persistence and restores the total before the service starts. Manual and nightly
+resets are queued by the service on the system work queue; the nightly reset uses
+a re-arming RTC alarm. Its event includes the last published total and the
+alarm's scheduled calendar date, even if the reset runs after midnight. Fitness
+saves that total as the day's final history sample. When opened, Fitness shows
+today's step count and a snapshot of hourly intervals, including the current hour
+when its starting checkpoint is available. The snapshot updates when Fitness is
+reopened. Swipe horizontally to see the previous six calendar days and today's
+count. Missing hourly checkpoints and days without samples are shown as unknown,
+not zero. Resets are saved in Fitness history; hourly intervals crossing a reset
+are shown as unknown because their full step count cannot be reconstructed.
+
+The service also owns the daily step goal that Fitness, Tiles and the digital
+watchfaces show. The goal starts at 5000 steps and changes only when the nightly
+reset closes a fully tracked day:
+
+| Day's steps | Next goal |
+| --- | --- |
+| Under 500 | Unchanged |
+| At or above the goal | +5% |
+| 80% of the goal up to the goal | Unchanged |
+| Under 80% of the goal | −5% |
+
+The result is rounded to the nearest 100 steps and limited to 3000–20000. A day
+is fully tracked only when the previous nightly reset succeeded, the watch has
+not rebooted since, and the counter has not been reset during the day. Otherwise,
+and when a day was skipped, the goal stays the same. A close for the same or an
+earlier date is ignored, for example after the clock moved back. The goal and its
+close dates are saved in settings under `step/goal`. **Settings → General →
+Reset step goal** (or `steps goal reset`) saves 5000 again and keeps the close
+dates, so the next nightly reset still adapts it. "Reset step counter" only
+zeros today's steps and leaves the goal as is. If the `step/goal` record can't be
+read, the watch uses 5000 and doesn't overwrite the record by itself, so the
+goal stays at 5000 until you reset the goal or do a factory reset.
+
 The Altimeter retains calibration, altitude calculation, charts, and UI. It supplies
 ambient temperature to the counter; sea-level calibration does not count as a climb.
 
-Diagnostics: `floors`, `event pressure <hPa>`, and `event step <count> [snapshot]`.
+Diagnostics: `steps`, `steps reset`, `steps goal`, `steps goal reset`, `floors`,
+`event pressure <hPa>`, `event step <count> [snapshot]`, and `event step reset`. Test builds using
+`boards/test_mode.conf` also enable `steps restore <steps> today` or
+`steps restore <steps> <yyyy> <mm> <dd>` to exercise restore-date handling,
+`steps test-daily-reset [<yyyy> <mm> <dd>]` to close a day, and
+`steps goal test-set <goal>`, `steps goal test-save-fail on|off` and
+`steps goal test-corrupt` to exercise goal storage.
 Add `boards/step_debug.conf` for BMI270 IRQ diagnostics and tracking logs.
 
 ### Heart Rate Manager

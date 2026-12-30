@@ -32,8 +32,10 @@
 #include "events/battery_event.h"
 #include "events/pressure_event.h"
 #include "events/accel_event.h"
+#include "events/step_count_event.h"
 #include "events/ble_event.h"
 #include "sensors/zsw_floor_counter.h"
+#include "sensors/zsw_step_counter.h"
 #include "ble/ble_comm.h"
 #if defined(CONFIG_DT_HAS_MAXIM_MAX32664C_ENABLED)
 #include "drivers/zsw_hr.h"
@@ -43,6 +45,7 @@
 ZBUS_CHAN_DECLARE(battery_sample_data_chan);
 ZBUS_CHAN_DECLARE(pressure_data_chan);
 ZBUS_CHAN_DECLARE(accel_data_chan);
+ZBUS_CHAN_DECLARE(step_count_chan);
 ZBUS_CHAN_DECLARE(ble_comm_data_chan);
 
 #if defined(CONFIG_THREAD_MONITOR) && defined(CONFIG_THREAD_STACK_INFO) && defined(CONFIG_INIT_STACKS)
@@ -830,8 +833,26 @@ static int cmd_event_pressure(const struct shell *sh, size_t argc, char **argv)
 static int cmd_event_step(const struct shell *sh, size_t argc, char **argv)
 {
     if (argc < 2) {
-        shell_error(sh, "Usage: event step <cumulative_count> [snapshot]");
+        shell_error(sh, "Usage: event step <cumulative_count> [snapshot] | event step reset");
         return -EINVAL;
+    }
+
+    if (strcmp(argv[1], "reset") == 0) {
+        if (argc > 2) {
+            shell_error(sh, "Usage: event step reset");
+            return -EINVAL;
+        }
+        // Simulates a successful hardware reset; it does not touch the sensor.
+        struct accel_event reset_evt = {
+            .data.type = ZSW_IMU_EVT_TYPE_STEP_RESET,
+        };
+        int ret = zbus_chan_pub(&accel_data_chan, &reset_evt, K_MSEC(100));
+        if (ret != 0) {
+            shell_error(sh, "Failed to publish step reset: %d", ret);
+            return ret;
+        }
+        shell_print(sh, "Injected step reset");
+        return 0;
     }
 
     char *end;
@@ -921,6 +942,238 @@ static int ble_data_publish(void)
     return zbus_chan_notify(&ble_comm_data_chan, K_MSEC(250));
 }
 
+static void format_step_date(char *buf, size_t size, zsw_step_date_t date)
+{
+    if (date.year == 0 && date.month == 0 && date.day == 0) {
+        snprintf(buf, size, "none");
+    } else {
+        snprintf(buf, size, "%04u-%02u-%02u", (unsigned int)date.year, (unsigned int)date.month,
+                 (unsigned int)date.day);
+    }
+}
+
+static int cmd_steps_goal(const struct shell *sh, size_t argc, char **argv)
+{
+#ifdef CONFIG_ZSW_TEST_STEP_RESTORE
+    if (argc == 3 && strcmp(argv[1], "test-set") == 0) {
+        long goal;
+        if (!parse_long(argv[2], 0, UINT16_MAX, &goal)) {
+            shell_error(sh, "Goal must be a number");
+            return -EINVAL;
+        }
+        int ret = zsw_step_counter_test_set_goal((uint32_t)goal);
+        if (ret != 0) {
+            shell_error(sh, "Failed to set step goal: %d", ret);
+            return ret;
+        }
+        shell_print(sh, "Step goal set");
+        return 0;
+    }
+
+    if (argc == 3 && strcmp(argv[1], "test-save-fail") == 0 &&
+        (strcmp(argv[2], "on") == 0 || strcmp(argv[2], "off") == 0)) {
+        zsw_step_counter_test_fail_goal_save(strcmp(argv[2], "on") == 0);
+        shell_print(sh, "Step goal save failure %s", argv[2]);
+        return 0;
+    }
+
+    if (argc == 2 && strcmp(argv[1], "test-corrupt") == 0) {
+        int ret = zsw_step_counter_test_corrupt_goal();
+        if (ret != 0) {
+            shell_error(sh, "Failed to store malformed step goal: %d", ret);
+            return ret;
+        }
+        shell_print(sh, "Malformed step goal stored");
+        return 0;
+    }
+#endif
+
+    if (argc == 2 && strcmp(argv[1], "reset") == 0) {
+        int ret = zsw_step_counter_reset_goal();
+        if (ret != 0) {
+            shell_error(sh, "Failed to reset step goal: %d", ret);
+            return ret;
+        }
+        shell_print(sh, "Step goal reset to %u", zsw_step_counter_get_goal());
+        return 0;
+    }
+
+    if (argc != 1) {
+        shell_error(sh, "Usage: steps goal [reset]");
+        return -EINVAL;
+    }
+
+    zsw_step_goal_status_t status;
+    char last_close[16];
+    char adapt_on[16];
+
+    zsw_step_counter_get_goal_status(&status);
+    format_step_date(last_close, sizeof(last_close), status.last_close);
+    format_step_date(adapt_on, sizeof(adapt_on), status.adapt_on);
+    shell_print(sh, "Step goal: %u (last_close=%s adapt_on=%s storage=%s)", status.goal, last_close, adapt_on,
+                status.storage_ok ? "ok" : "error");
+    return 0;
+}
+
+static int cmd_steps(const struct shell *sh, size_t argc, char **argv)
+{
+    if (argc > 1) {
+        if (strcmp(argv[1], "goal") == 0) {
+            return cmd_steps_goal(sh, argc - 1, argv + 1);
+        }
+
+        if (strcmp(argv[1], "reset") == 0) {
+            if (argc != 2) {
+                shell_error(sh, "Usage: steps reset");
+                return -EINVAL;
+            }
+
+            int ret = zsw_step_counter_reset();
+            if (ret != 0) {
+                shell_error(sh, "Failed to queue step counter reset: %d", ret);
+                return ret;
+            }
+
+            shell_print(sh, "Step counter reset queued");
+            return 0;
+        }
+
+#ifdef CONFIG_ZSW_TEST_STEP_RESTORE
+        if (strcmp(argv[1], "test-sync-reset") == 0) {
+            if (argc != 2) {
+                shell_error(sh, "Usage: steps test-sync-reset");
+                return -EINVAL;
+            }
+
+            int ret = zsw_step_counter_test_sync_reset();
+            if (ret != 0) {
+                shell_error(sh, "Failed to apply test step reset: %d", ret);
+                return ret;
+            }
+
+            shell_print(sh, "Test step reset applied");
+            return 0;
+        }
+
+        if (strcmp(argv[1], "test-daily-reset") == 0) {
+            long year, month, day;
+            zsw_step_date_t closed_date;
+
+            // Day ranges are loose on purpose so tests can close impossible dates.
+            if (argc == 5 && parse_long(argv[2], 0, UINT16_MAX, &year) &&
+                parse_long(argv[3], 0, UINT8_MAX, &month) && parse_long(argv[4], 0, UINT8_MAX, &day)) {
+                closed_date = (zsw_step_date_t) {
+                    .year = (uint16_t)year,
+                    .month = (uint8_t)month,
+                    .day = (uint8_t)day,
+                };
+            } else if (argc != 2) {
+                shell_error(sh, "Usage: steps test-daily-reset [<yyyy> <mm> <dd>]");
+                return -EINVAL;
+            }
+
+            int ret = zsw_step_counter_test_daily_reset(argc == 5 ? &closed_date : NULL);
+            if (ret != 0) {
+                shell_error(sh, "Failed to apply test step reset: %d", ret);
+                return ret;
+            }
+
+            shell_print(sh, "Test step reset applied");
+            return 0;
+        }
+
+        if (strcmp(argv[1], "restore") == 0) {
+            uint32_t steps;
+            zsw_step_date_t sample_date;
+            long year, month, day;
+            char *end;
+
+            if ((argc == 4 && strcmp(argv[3], "today") == 0) ||
+                (argc == 6 &&
+                 parse_long(argv[3], 1900, UINT16_MAX, &year) &&
+                 parse_long(argv[4], 1, 12, &month) &&
+                 parse_long(argv[5], 1, 31, &day))) {
+                errno = 0;
+                unsigned long long parsed_steps = strtoull(argv[2], &end, 10);
+                if (argv[2][0] == '-' || end == argv[2] || *end != '\0' ||
+                    errno == ERANGE || parsed_steps > UINT32_MAX) {
+                    shell_error(sh, "Steps must be between 0 and %u", UINT32_MAX);
+                    return -EINVAL;
+                }
+                steps = (uint32_t)parsed_steps;
+
+                if (strcmp(argv[3], "today") == 0) {
+                    zsw_timeval_t now;
+                    zsw_clock_get_time(&now);
+                    sample_date = (zsw_step_date_t) {
+                        .year = now.tm.tm_year,
+                        .month = (uint8_t)(now.tm.tm_mon + 1),
+                        .day = (uint8_t)now.tm.tm_mday,
+                    };
+                } else {
+                    sample_date = (zsw_step_date_t) {
+                        .year = (uint16_t)year,
+                        .month = (uint8_t)month,
+                        .day = (uint8_t)day,
+                    };
+                }
+
+                int ret = zsw_step_counter_test_restore(steps, sample_date);
+                if (ret != 0) {
+                    shell_error(sh, "Failed to apply test restore: %d", ret);
+                    return ret;
+                }
+
+                shell_print(sh, "Step restore applied");
+                return 0;
+            }
+
+            shell_error(sh, "Usage: steps restore <steps> today | <steps> <yyyy> <mm> <dd>");
+            return -EINVAL;
+        }
+#endif
+
+        shell_error(sh, "Usage: steps [reset|goal [reset]]");
+        return -EINVAL;
+    }
+
+    zsw_step_count_event_t event;
+    int ret = zbus_chan_read(&step_count_chan, &event, K_NO_WAIT);
+    if (ret != 0) {
+        shell_error(sh, "Failed to read daily step count: %d", ret);
+        return ret;
+    }
+
+    const char *reason = "update";
+    if (event.reason == ZSW_STEP_COUNT_REASON_RESTORED) {
+        reason = "restored";
+    } else if (event.reason == ZSW_STEP_COUNT_REASON_RESET) {
+        reason = "reset";
+    } else if (event.reason == ZSW_STEP_COUNT_REASON_RESET_DAILY) {
+        reason = "reset_daily";
+    }
+
+    if (event.reason == ZSW_STEP_COUNT_REASON_RESET_DAILY) {
+        shell_print(sh, "Daily steps: %u (reason=%s closed_steps=%u closed_date=%04u-%02u-%02u)",
+                    event.daily_steps, reason, event.closed_steps,
+                    (unsigned int)event.closed_date.year,
+                    (unsigned int)event.closed_date.month,
+                    (unsigned int)event.closed_date.day);
+    } else {
+        shell_print(sh, "Daily steps: %u (reason=%s)", event.daily_steps, reason);
+    }
+    return 0;
+}
+
+#ifdef CONFIG_ZSW_TEST_STEP_RESTORE
+#define STEPS_COMMAND_MAX_ARGS 5
+#else
+#define STEPS_COMMAND_MAX_ARGS 2
+#endif
+SHELL_CMD_ARG_REGISTER(steps, NULL,
+                       "Show daily steps or the step goal, or reset either: steps [reset|goal [reset]]",
+                       cmd_steps, 0, STEPS_COMMAND_MAX_ARGS);
+
 static int cmd_event_weather(const struct shell *sh, size_t argc, char **argv)
 {
     long code, temp, wind = 0, wind_dir = 0, humidity = 50;
@@ -1009,7 +1262,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(sub_event,
                                              cmd_event_battery, 2, 1),
                                SHELL_CMD_ARG(pressure, NULL, "Inject pressure event: event pressure <hPa> [temp_C]",
                                              cmd_event_pressure, 2, 1),
-                               SHELL_CMD_ARG(step, NULL, "Inject cumulative steps: event step <count> [snapshot]",
+                               SHELL_CMD_ARG(step, NULL,
+                                             "Inject cumulative steps: event step <count> [snapshot] | event step reset",
                                              cmd_event_step, 2, 1),
                                SHELL_CMD_ARG(weather, NULL,
                                              "Inject weather: event weather <code> <temp_C> [wind_kmh] [wind_dir_deg] [humidity]",

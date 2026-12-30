@@ -130,6 +130,12 @@ static int add_alarm(const struct rtc_time *expiry_time, alarm_cb callback, void
 
 int zsw_alarm_add(struct rtc_time expiry_time, alarm_cb callback, void *user_data)
 {
+    return zsw_alarm_add_with_expiry(expiry_time, callback, user_data, NULL);
+}
+
+int zsw_alarm_add_with_expiry(struct rtc_time expiry_time, alarm_cb callback, void *user_data,
+                              struct rtc_time *scheduled_time)
+{
     int ret;
     struct rtc_time current_time;
     struct tm tm_alarm_time;
@@ -176,7 +182,11 @@ int zsw_alarm_add(struct rtc_time expiry_time, alarm_cb callback, void *user_dat
 
     LOG_DBG("Alarm added: %d-%d-%d %d:%d:%d", expiry_time.tm_year, expiry_time.tm_mon, expiry_time.tm_mday,
             expiry_time.tm_hour, expiry_time.tm_min, expiry_time.tm_sec);
-    return add_alarm(&expiry_time, callback, user_data);
+    ret = add_alarm(&expiry_time, callback, user_data);
+    if (ret >= 0 && scheduled_time != NULL) {
+        *scheduled_time = expiry_time;
+    }
+    return ret;
 }
 
 int zsw_alarm_add_timer(uint16_t hour, uint16_t min, uint16_t sec, alarm_cb callback, void *user_data)
