@@ -34,11 +34,11 @@
 #include "events/step_count_event.h"
 #include "managers/zsw_app_manager.h"
 #include "managers/zsw_hr_manager.h"
+#include "sensors/zsw_step_counter.h"
 
 LOG_MODULE_REGISTER(tiles_app, CONFIG_ZSW_TILES_APP_LOG_LEVEL);
 
 #define REFRESH_INTERVAL_MS 1000
-#define STEP_GOAL           10000
 
 static void tiles_app_start(lv_obj_t *root, lv_group_t *group);
 static void tiles_app_stop(void);
@@ -100,7 +100,7 @@ static void collect(void)
     memcpy(&data, &cache, sizeof(data));
     k_spin_unlock(&cache_lock, key);
 
-    data.step_goal = STEP_GOAL;
+    data.step_goal = zsw_step_counter_get_goal();
     zsw_step_count_event_t steps;
     int ret = zbus_chan_read(&step_count_chan, &steps, K_MSEC(10));
     if (ret == 0) {

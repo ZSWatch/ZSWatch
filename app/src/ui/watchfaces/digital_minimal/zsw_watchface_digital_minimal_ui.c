@@ -23,6 +23,7 @@
 #include "applications/watchface/watchface_app.h"
 #include "ui/watchfaces/zsw_watchface_anim.h"
 #include "ui/utils/zsw_ui_utils.h"
+#include "sensors/zsw_step_counter.h"
 
 LOG_MODULE_REGISTER(watchface_digital_minimal, LOG_LEVEL_WRN);
 
@@ -177,7 +178,7 @@ static void watchface_show(lv_obj_t *parent, watchface_app_evt_listener evt_cb,
     lv_obj_align(ui_steps_ring, LV_ALIGN_CENTER, 0, 0);
     lv_arc_set_rotation(ui_steps_ring, 270);       /* start at 12 o'clock */
     lv_arc_set_bg_angles(ui_steps_ring, 0, 360);   /* full circle track */
-    lv_arc_set_range(ui_steps_ring, 0, 10000);
+    lv_arc_set_range(ui_steps_ring, 0, zsw_step_counter_get_goal());
     lv_arc_set_value(ui_steps_ring, 0);
     lv_arc_set_mode(ui_steps_ring, LV_ARC_MODE_NORMAL);
     lv_obj_set_style_arc_color(ui_steps_ring, lv_color_hex(0x1a1a2a), LV_PART_MAIN);
@@ -418,6 +419,7 @@ static void watchface_set_step(int32_t steps, int32_t distance, int32_t kcal)
     }
     (void)distance;
     (void)kcal;
+    lv_arc_set_range(ui_steps_ring, 0, zsw_step_counter_get_goal());
     zsw_watchface_anim_set_arc(ui_steps_ring, steps);
     lv_label_set_text_fmt(ui_steps_label, "%d", (int)steps);
 
