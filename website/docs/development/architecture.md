@@ -214,13 +214,36 @@ count. Missing hourly checkpoints and days without samples are shown as unknown,
 not zero. Resets are saved in Fitness history; hourly intervals crossing a reset
 are shown as unknown because their full step count cannot be reconstructed.
 
+The service also owns the daily step goal that Fitness, Tiles and the digital
+watchfaces show. The goal starts at 5000 steps and changes only when the nightly
+reset closes a fully tracked day:
+
+| Day's steps | Next goal |
+| --- | --- |
+| Under 500 | Unchanged |
+| At or above the goal | +5% |
+| 80% of the goal up to the goal | Unchanged |
+| Under 80% of the goal | −5% |
+
+The result is rounded to the nearest 100 steps and limited to 3000–20000. A day
+is fully tracked only when the previous nightly reset succeeded, the watch has
+not rebooted since, and the counter has not been reset during the day. Otherwise,
+and when a day was skipped, the goal stays the same. A close for the same or an
+earlier date is ignored, for example after the clock moved back. The goal and its
+close dates are saved in settings under `step/goal`. If that record can't be
+read, the watch uses 5000 and never overwrites the record, so the goal stays
+fixed until a factory reset.
+
 The Altimeter retains calibration, altitude calculation, charts, and UI. It supplies
 ambient temperature to the counter; sea-level calibration does not count as a climb.
 
-Diagnostics: `steps`, `steps reset`, `floors`, `event pressure <hPa>`,
+Diagnostics: `steps`, `steps reset`, `steps goal`, `floors`, `event pressure <hPa>`,
 `event step <count> [snapshot]`, and `event step reset`. Test builds using
 `boards/test_mode.conf` also enable `steps restore <steps> today` or
-`steps restore <steps> <yyyy> <mm> <dd>` to exercise restore-date handling.
+`steps restore <steps> <yyyy> <mm> <dd>` to exercise restore-date handling,
+`steps test-daily-reset [<yyyy> <mm> <dd>]` to close a day, and
+`steps goal test-set <goal>`, `steps goal test-save-fail on|off` and
+`steps goal test-corrupt` to exercise goal storage.
 Add `boards/step_debug.conf` for BMI270 IRQ diagnostics and tracking logs.
 
 ### Heart Rate Manager
