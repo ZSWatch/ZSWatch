@@ -33,12 +33,15 @@ import time
 class NativeSimDevice:
     """Manage a native_sim zephyr.exe process with Xvfb and PTY shell access."""
 
-    def __init__(self, exe_path=None, display=":98", workdir=None, sudo=False, extra_args=None):
+    def __init__(self, exe_path=None, display=":98", workdir=None, sudo=False, extra_args=None,
+                 flash_path=None):
         self.exe_path = exe_path or "app/build/app/zephyr/zephyr.exe"
         self.display = display
         self.workdir = workdir
         self.sudo = sudo
         self.extra_args = extra_args or []
+        # A flash file given here is kept between starts, so settings survive a restart.
+        self.flash_path = flash_path
         self._xvfb = None
         self._proc = None
         self._pty_path = None
@@ -93,20 +96,24 @@ class NativeSimDevice:
         except OSError:
             pass
 
-        # Remove any stale flash.bin so NVS settings from a previous run
-        # don't interfere.  The file is created in the process CWD by the
-        # Zephyr flash simulator driver.
-        flash_bin = os.path.join(os.path.dirname(exe), "flash.bin")
-        for candidate in [flash_bin, "flash.bin"]:
-            try:
-                os.remove(candidate)
-            except FileNotFoundError:
-                pass
+        if self.flash_path:
+            flash_args = [f"--flash={os.path.abspath(self.flash_path)}"]
+        else:
+            # Remove any stale flash.bin so NVS settings from a previous run
+            # don't interfere.  The file is created in the process CWD by the
+            # Zephyr flash simulator driver.
+            flash_bin = os.path.join(os.path.dirname(exe), "flash.bin")
+            for candidate in [flash_bin, "flash.bin"]:
+                try:
+                    os.remove(candidate)
+                except FileNotFoundError:
+                    pass
+            flash_args = ["--flash_erase"]
 
         env = os.environ.copy()
         env["DISPLAY"] = self.display
 
-        cmd = [exe, "--flash_erase"] + self.extra_args
+        cmd = [exe] + flash_args + self.extra_args
         if self.sudo:
             cmd = ["sudo"] + cmd
 
