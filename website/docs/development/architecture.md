@@ -230,15 +230,18 @@ is fully tracked only when the previous nightly reset succeeded, the watch has
 not rebooted since, and the counter has not been reset during the day. Otherwise,
 and when a day was skipped, the goal stays the same. A close for the same or an
 earlier date is ignored, for example after the clock moved back. The goal and its
-close dates are saved in settings under `step/goal`. If that record can't be
-read, the watch uses 5000 and never overwrites the record, so the goal stays
-fixed until a factory reset.
+close dates are saved in settings under `step/goal`. **Settings → General →
+Reset step goal** (or `steps goal reset`) saves 5000 again and keeps the close
+dates, so the next nightly reset still adapts it. "Reset step counter" only
+zeros today's steps and leaves the goal as is. If the `step/goal` record can't be
+read, the watch uses 5000 and doesn't overwrite the record by itself, so the
+goal stays at 5000 until you reset the goal or do a factory reset.
 
 The Altimeter retains calibration, altitude calculation, charts, and UI. It supplies
 ambient temperature to the counter; sea-level calibration does not count as a climb.
 
-Diagnostics: `steps`, `steps reset`, `steps goal`, `floors`, `event pressure <hPa>`,
-`event step <count> [snapshot]`, and `event step reset`. Test builds using
+Diagnostics: `steps`, `steps reset`, `steps goal`, `steps goal reset`, `floors`,
+`event pressure <hPa>`, `event step <count> [snapshot]`, and `event step reset`. Test builds using
 `boards/test_mode.conf` also enable `steps restore <steps> today` or
 `steps restore <steps> <yyyy> <mm> <dd>` to exercise restore-date handling,
 `steps test-daily-reset [<yyyy> <mm> <dd>]` to close a day, and
