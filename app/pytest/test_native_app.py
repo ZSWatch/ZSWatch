@@ -268,8 +268,8 @@ class TestNativeSim:
         sim.screenshot(str(after))
 
         result = subprocess.run(
-            ["compare", "-metric", "AE", "-crop", "360x180+60+140",
-             str(before), str(after), "null:"],
+            ["compare", "-metric", "AE",
+             f"{before}[360x180+60+140]", f"{after}[360x180+60+140]", "null:"],
             capture_output=True, text=True,
         )
         assert result.returncode in (0, 1), result.stderr
