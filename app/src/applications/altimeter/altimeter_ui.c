@@ -1,5 +1,6 @@
 #include "altimeter_ui.h"
-#include "ui/zsw_ui.h"
+#include "ui/zsw_ui_theme.h"
+#include "ui/zsw_ui_widgets.h"
 
 #include <math.h>
 #include <zephyr/logging/log.h>
@@ -7,6 +8,7 @@
 LOG_MODULE_REGISTER(altimeter_ui, CONFIG_ZSW_APP_LOG_LEVEL);
 
 #define RUNOUT_DURATION_S 10
+#define ALTIMETER_COLOR lv_color_hex(0x2F9E6E)
 
 static lv_obj_t *root_page;
 static lv_obj_t *overview;
@@ -35,25 +37,9 @@ static const lv_point_precise_t stairs_points[] = {
 static lv_obj_t *make_label(lv_obj_t *parent, const char *text, const lv_font_t *font,
                             lv_color_t color, lv_align_t align, int x, int y)
 {
-    lv_obj_t *label = lv_label_create(parent);
-    lv_label_set_text(label, text);
-    lv_obj_set_style_text_font(label, font, 0);
-    lv_obj_set_style_text_color(label, color, 0);
+    lv_obj_t *label = zsw_ui_label_create(parent, text, font, color);
     lv_obj_align(label, align, x, y);
     return label;
-}
-
-static lv_obj_t *make_page(lv_obj_t *parent)
-{
-    lv_obj_t *page = lv_obj_create(parent);
-    lv_obj_set_size(page, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(page, zsw_color_bg(), 0);
-    lv_obj_set_style_bg_opa(page, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(page, 0, 0);
-    lv_obj_set_style_pad_all(page, 0, 0);
-    lv_obj_set_style_radius(page, 0, 0);
-    lv_obj_remove_flag(page, LV_OBJ_FLAG_SCROLLABLE);
-    return page;
 }
 
 static void show_overview(void)
@@ -94,18 +80,18 @@ static void back_button_cb(lv_event_t *event)
 static lv_obj_t *make_button(lv_obj_t *parent, const char *text, lv_event_cb_t callback)
 {
     lv_obj_t *button = lv_button_create(parent);
-    lv_obj_set_size(button, 112, 30);
-    lv_obj_set_style_bg_color(button, lv_color_hex(0x182330), 0);
+    lv_obj_set_size(button, 104, 28);
+    lv_obj_set_style_bg_color(button, ZSW_COLOR_SURFACE_HIGH, 0);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(button, 15, 0);
+    lv_obj_set_style_radius(button, ZSW_RADIUS_PILL, 0);
     lv_obj_set_style_pad_all(button, 0, 0);
     lv_obj_set_style_shadow_width(button, 0, 0);
-    lv_obj_align(button, LV_ALIGN_BOTTOM_MID, 0, -7);
+    lv_obj_align(button, LV_ALIGN_BOTTOM_MID, 0, -11);
     lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, NULL);
     if (input_group != NULL) {
         lv_group_add_obj(input_group, button);
     }
-    make_label(button, text, &lv_font_montserrat_14, lv_color_white(), LV_ALIGN_CENTER, 0, 0);
+    make_label(button, text, ZSW_FONT_TEXT, ZSW_COLOR_TEXT, LV_ALIGN_CENTER, 0, 0);
     return button;
 }
 
@@ -118,11 +104,11 @@ static void history_button_cb(lv_event_t *event)
     }
 
     lv_obj_add_flag(overview, LV_OBJ_FLAG_HIDDEN);
-    history_page = make_page(root_page);
-    make_label(history_page, "ALTITUDE HISTORY", &lv_font_montserrat_14,
-               zsw_color_blue(), LV_ALIGN_TOP_MID, 0, 28);
-    history_range_label = make_label(history_page, "", &lv_font_montserrat_12,
-                                     lv_color_hex(0xCBD5E1), LV_ALIGN_TOP_MID, 0, 50);
+    history_page = zsw_ui_page_create(root_page);
+    make_label(history_page, "ALTITUDE HISTORY", ZSW_FONT_TEXT,
+               ALTIMETER_COLOR, LV_ALIGN_TOP_MID, 0, 28);
+    history_range_label = make_label(history_page, "", ZSW_FONT_CAPTION,
+                                     ZSW_COLOR_TEXT_DIM, LV_ALIGN_TOP_MID, 0, 50);
 
     chart = lv_chart_create(history_page);
     lv_obj_set_size(chart, 160, 90);
@@ -130,16 +116,16 @@ static void history_button_cb(lv_event_t *event)
     lv_chart_set_type(chart, LV_CHART_TYPE_LINE);
     lv_chart_set_point_count(chart, HISTORY_SAMPLES);
     lv_chart_set_div_line_count(chart, 2, 0);
-    lv_obj_set_style_bg_color(chart, lv_color_hex(0x182330), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(chart, ZSW_COLOR_SURFACE, LV_PART_MAIN);
     lv_obj_set_style_border_width(chart, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(chart, 10, LV_PART_MAIN);
+    lv_obj_set_style_radius(chart, ZSW_RADIUS_CARD, LV_PART_MAIN);
     lv_obj_set_style_line_width(chart, 3, LV_PART_ITEMS);
     lv_obj_remove_flag(chart, LV_OBJ_FLAG_CLICKABLE);
-    chart_series = lv_chart_add_series(chart, zsw_color_blue(), LV_CHART_AXIS_PRIMARY_Y);
-    history_empty_label = make_label(history_page, "Waiting for history", &lv_font_montserrat_14,
-                                     lv_color_white(), LV_ALIGN_CENTER, 0, 0);
-    history_scale_label = make_label(history_page, "", &lv_font_montserrat_12,
-                                     lv_color_hex(0xCBD5E1), LV_ALIGN_TOP_MID, 0, 170);
+    chart_series = lv_chart_add_series(chart, ALTIMETER_COLOR, LV_CHART_AXIS_PRIMARY_Y);
+    history_empty_label = make_label(history_page, "Waiting for history", ZSW_FONT_TEXT,
+                                     ZSW_COLOR_TEXT, LV_ALIGN_CENTER, 0, 0);
+    history_scale_label = make_label(history_page, "", ZSW_FONT_CAPTION,
+                                     ZSW_COLOR_TEXT_DIM, LV_ALIGN_TOP_MID, 0, 170);
     make_button(history_page, LV_SYMBOL_LEFT " Overview", back_button_cb);
 
     LOG_INF("Altimeter history shown");
@@ -164,40 +150,40 @@ void altimeter_ui_show(lv_obj_t *root, lv_group_t *group, void (*refresh_cb)(voi
 {
     input_group = group;
     request_refresh = refresh_cb;
-    root_page = make_page(root);
-    overview = make_page(root_page);
+    root_page = zsw_ui_screen_create(root, ALTIMETER_COLOR);
+    overview = zsw_ui_page_create(root_page);
 
-    make_label(overview, "ALTITUDE", &lv_font_montserrat_14,
-               zsw_color_blue(), LV_ALIGN_TOP_MID, 0, 25);
-    alt_label = make_label(overview, "-- m", &lv_font_montserrat_28,
-                           lv_color_white(), LV_ALIGN_TOP_MID, 0, 46);
+    make_label(overview, "ALTITUDE", ZSW_FONT_TEXT,
+               ALTIMETER_COLOR, LV_ALIGN_TOP_MID, 0, 25);
+    alt_label = make_label(overview, "-- m", ZSW_FONT_HEADLINE,
+                           ZSW_COLOR_TEXT, LV_ALIGN_TOP_MID, 0, 46);
 
     lv_obj_t *panel = lv_obj_create(overview);
     lv_obj_set_size(panel, 168, 62);
     lv_obj_align(panel, LV_ALIGN_TOP_MID, 0, 99);
-    lv_obj_set_style_bg_color(panel, lv_color_hex(0x182330), 0);
+    lv_obj_set_style_bg_color(panel, ZSW_COLOR_SURFACE, 0);
     lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(panel, 0, 0);
-    lv_obj_set_style_radius(panel, 18, 0);
+    lv_obj_set_style_radius(panel, ZSW_RADIUS_CARD, 0);
     lv_obj_set_style_pad_all(panel, 0, 0);
     lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
     lv_obj_t *stairs = lv_line_create(panel);
     lv_line_set_points(stairs, stairs_points, sizeof(stairs_points) / sizeof(stairs_points[0]));
-    lv_obj_set_style_line_color(stairs, lv_color_white(), 0);
+    lv_obj_set_style_line_color(stairs, ZSW_COLOR_TEXT, 0);
     lv_obj_set_style_line_width(stairs, 2, 0);
     lv_obj_align(stairs, LV_ALIGN_TOP_MID, 0, 5);
-    floors_up_label = make_label(panel, LV_SYMBOL_UP " 0", &lv_font_montserrat_12,
-                                 lv_color_white(), LV_ALIGN_TOP_LEFT, 8, 24);
-    floors_down_label = make_label(panel, LV_SYMBOL_DOWN " 0", &lv_font_montserrat_12,
-                                   lv_color_white(), LV_ALIGN_TOP_RIGHT, -8, 24);
-    make_label(panel, "FLOORS TODAY", &lv_font_montserrat_12,
-               lv_color_hex(0xCBD5E1), LV_ALIGN_BOTTOM_MID, 0, -7);
+    floors_up_label = make_label(panel, LV_SYMBOL_UP " 0", ZSW_FONT_CAPTION,
+                                 ZSW_COLOR_TEXT, LV_ALIGN_TOP_LEFT, 8, 24);
+    floors_down_label = make_label(panel, LV_SYMBOL_DOWN " 0", ZSW_FONT_CAPTION,
+                                   ZSW_COLOR_TEXT, LV_ALIGN_TOP_RIGHT, -8, 24);
+    make_label(panel, "FLOORS TODAY", ZSW_FONT_CAPTION,
+               ZSW_COLOR_TEXT_DIM, LV_ALIGN_BOTTOM_MID, 0, -7);
 
-    pressure_label = make_label(overview, "-- hPa", &lv_font_montserrat_14,
-                                lv_color_hex(0xCBD5E1), LV_ALIGN_TOP_MID, 0, 164);
-    status_label = make_label(overview, "Waiting for sensor", &lv_font_montserrat_12,
-                              zsw_color_red(), LV_ALIGN_TOP_MID, 0, 182);
+    pressure_label = make_label(overview, "-- hPa", ZSW_FONT_TEXT,
+                                ZSW_COLOR_TEXT_DIM, LV_ALIGN_TOP_MID, 0, 164);
+    status_label = make_label(overview, "Waiting for sensor", ZSW_FONT_CAPTION,
+                              ZSW_COLOR_WARNING, LV_ALIGN_TOP_MID, 0, 182);
     history_button = make_button(overview, "History " LV_SYMBOL_RIGHT, history_button_cb);
 
     runout_arc = lv_arc_create(root_page);
@@ -208,9 +194,9 @@ void altimeter_ui_show(lv_obj_t *root, lv_group_t *group, void (*refresh_cb)(voi
     lv_arc_set_range(runout_arc, 0, 100);
     lv_arc_set_value(runout_arc, 100);
     lv_obj_set_style_arc_width(runout_arc, 4, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(runout_arc, zsw_color_gray(), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(runout_arc, ZSW_COLOR_SURFACE_HIGH, LV_PART_MAIN);
     lv_obj_set_style_arc_width(runout_arc, 4, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(runout_arc, zsw_color_blue(), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(runout_arc, ALTIMETER_COLOR, LV_PART_INDICATOR);
     lv_obj_remove_style(runout_arc, NULL, LV_PART_KNOB);
     lv_obj_remove_flag(runout_arc, LV_OBJ_FLAG_CLICKABLE);
 
@@ -262,12 +248,12 @@ void altimeter_ui_update(altimeter_ui_data_t *data)
         lv_label_set_text_fmt(alt_label, "%.0f m", (double)data->altitude);
         lv_label_set_text_fmt(pressure_label, "%.1f hPa", (double)data->raw_pressure);
         lv_label_set_text(status_label, data->is_calibrated ? "Calibrated" : "Uncalibrated");
-        lv_obj_set_style_text_color(status_label, data->is_calibrated ? zsw_color_blue() : zsw_color_red(), 0);
+        lv_obj_set_style_text_color(status_label, data->is_calibrated ? ALTIMETER_COLOR : ZSW_COLOR_WARNING, 0);
     } else {
         lv_label_set_text(alt_label, "-- m");
         lv_label_set_text(pressure_label, "-- hPa");
         lv_label_set_text(status_label, "Waiting for sensor");
-        lv_obj_set_style_text_color(status_label, zsw_color_red(), 0);
+        lv_obj_set_style_text_color(status_label, ZSW_COLOR_WARNING, 0);
     }
     lv_label_set_text_fmt(floors_up_label, LV_SYMBOL_UP " %u", data->floors_up);
     lv_label_set_text_fmt(floors_down_label, LV_SYMBOL_DOWN " %u", data->floors_down);
