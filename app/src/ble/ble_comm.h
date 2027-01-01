@@ -158,6 +158,7 @@ enum ble_comm_short_interval_reason {
     BLE_COMM_SHORT_INTERVAL_SMP,        /**< MCUmgr traffic and a few seconds after it */
     BLE_COMM_SHORT_INTERVAL_RECORDING,  /**< A voice memo is recording */
     BLE_COMM_SHORT_INTERVAL_ANSWER,     /**< Waiting for the phone's answer to a voice memo */
+    BLE_COMM_SHORT_INTERVAL_HTTP,       /**< An HTTP request is waiting for its reply */
 };
 
 /** @brief Keep the short connection interval for a reason; repeated calls are fine. */

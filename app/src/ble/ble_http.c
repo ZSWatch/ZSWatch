@@ -9,7 +9,8 @@
 LOG_MODULE_REGISTER(ble_http, LOG_LEVEL_DBG);
 
 #define GB_HTTP_REQUEST_FMT "{\"t\":\"http\",\"url\":\"%s\",\"id\":\"%u\"}\n"
-#define HTTP_TIMEOUT_SECONDS 10
+// Includes the BLE transfer both ways, which can start on the slow idle interval.
+#define HTTP_TIMEOUT_SECONDS 25
 #define HTTP_MAX_PENDING_REQUESTS 5
 
 typedef struct {
@@ -30,6 +31,17 @@ static http_request_t requests[HTTP_MAX_PENDING_REQUESTS];
 static uint16_t request_id;
 
 K_WORK_DELAYABLE_DEFINE(ble_http_timeout_work, ble_http_timeout_handler);
+
+// Call with request_lock held, so a new request cannot lose its short interval.
+static void release_interval_if_idle(void)
+{
+    for (int i = 0; i < HTTP_MAX_PENDING_REQUESTS; i++) {
+        if (requests[i].cb) {
+            return;
+        }
+    }
+    ble_comm_short_interval_release(BLE_COMM_SHORT_INTERVAL_HTTP);
+}
 
 static void ble_http_timeout_handler(struct k_work *work)
 {
@@ -53,6 +65,8 @@ static void ble_http_timeout_handler(struct k_work *work)
     }
     if (next_deadline != INT64_MAX) {
         k_work_reschedule(&ble_http_timeout_work, K_MSEC(next_deadline - now));
+    } else {
+        ble_comm_short_interval_release(BLE_COMM_SHORT_INTERVAL_HTTP);
     }
     k_spin_unlock(&request_lock, key);
 
@@ -77,6 +91,7 @@ static void zbus_ble_comm_data_callback(const struct zbus_channel *chan)
             expired = k_uptime_get() >= requests[i].deadline;
             cb = requests[i].cb;
             requests[i].cb = NULL;
+            release_interval_if_idle();
             break;
         }
     }
@@ -131,6 +146,7 @@ int zsw_ble_http_get(char *url, ble_http_callback cb)
      * Deadlines only grow, so an already scheduled timeout fires first and reschedules.
      */
     k_work_schedule(&ble_http_timeout_work, K_SECONDS(HTTP_TIMEOUT_SECONDS));
+    ble_comm_short_interval_request(BLE_COMM_SHORT_INTERVAL_HTTP);
     k_spin_unlock(&request_lock, key);
 
     snprintf(request, capacity, GB_HTTP_REQUEST_FMT, url, (unsigned int)id);
@@ -140,6 +156,7 @@ int zsw_ble_http_get(char *url, ble_http_callback cb)
         key = k_spin_lock(&request_lock);
         if (slot->cb && slot->id == id) {
             slot->cb = NULL;
+            release_interval_if_idle();
         }
         k_spin_unlock(&request_lock, key);
     }
