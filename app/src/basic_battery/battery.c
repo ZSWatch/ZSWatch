@@ -6,9 +6,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
+#include <errno.h>
 
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
@@ -36,7 +34,7 @@ struct battery_level_point {
 /** A discharge curve specific to the power source. */
 static const struct battery_level_point levels[] = {
     /*
-    Battery supervisor cuts power at 3500mA so treat that as 0%
+    Battery supervisor cuts power at 3500 mV so treat that as 0%
     This is very basic and the percentage will not be exact.
     */
     { 10000, 4150 },
@@ -45,13 +43,13 @@ static const struct battery_level_point levels[] = {
 
 static void handle_battery_sample_timeout(struct k_work *item);
 
-K_WORK_DELAYABLE_DEFINE(battery_sample_work, handle_battery_sample_timeout);
+static K_WORK_DELAYABLE_DEFINE(battery_sample_work, handle_battery_sample_timeout);
 
 ZBUS_CHAN_DECLARE(battery_sample_data_chan);
 
-#if DT_IO_CHANNELS_INPUT(VBATT)
+#if DT_NODE_HAS_PROP(VBATT, io_channels)
 
-#define BATTERY_SAMPLE_INTETRVAL_MINUTES    5
+#define BATTERY_SAMPLE_INTERVAL_MINUTES    5
 
 /* This board uses a divider that reduces max voltage to
  * reference voltage (600 mV).
@@ -194,10 +192,10 @@ static int battery_sample(void)
         if (rc == 0) {
             int32_t val = ddp->raw;
 
-            adc_raw_to_millivolts(adc_ref_internal(ddp->adc),
-                                  ddp->adc_cfg.gain,
-                                  sp->resolution,
-                                  &val);
+            rc = adc_raw_to_millivolts(adc_ref_internal(ddp->adc), ddp->adc_cfg.gain, sp->resolution, &val);
+            if (rc < 0 || val < 0) {
+                return rc < 0 ? rc : -ERANGE;
+            }
 
             if (dcp->output_ohm != 0) {
                 rc = val * (uint64_t)dcp->full_ohm
@@ -213,6 +211,30 @@ static int battery_sample(void)
 
     return rc;
 }
+
+SYS_INIT(battery_setup, APPLICATION, CONFIG_DEFAULT_CONFIGURATION_DRIVER_INIT_PRIORITY);
+
+#else
+
+#define BATTERY_SAMPLE_INTERVAL_MINUTES    1
+
+static int battery_measure_enable(bool enable)
+{
+    ARG_UNUSED(enable);
+    return 0;
+}
+
+static int battery_sample(void)
+{
+#ifdef CONFIG_ARCH_POSIX
+    return (sys_rand32_get() % (levels[0].lvl_mV - levels[1].lvl_mV + 1)) + levels[1].lvl_mV;
+#else
+    // No random driver for nRF53DK available. So we return 0.
+    return 0;
+#endif
+}
+
+#endif // VBATT
 
 static unsigned int battery_level_pptt(unsigned int batt_mV,
                                        const struct battery_level_point *curve)
@@ -242,48 +264,25 @@ static unsigned int battery_level_pptt(unsigned int batt_mV,
               / (pa->lvl_mV - pb->lvl_mV));
 }
 
-SYS_INIT(battery_setup, APPLICATION, CONFIG_DEFAULT_CONFIGURATION_DRIVER_INIT_PRIORITY);
-
-#else
-
-#define BATTERY_SAMPLE_INTETRVAL_MINUTES    1
-
-static int battery_measure_enable(bool enable)
-{
-    return 0;
-}
-
-static int battery_sample(void)
-{
-#ifdef CONFIG_ARCH_POSIX
-    return (sys_rand32_get() % (levels[0].lvl_mV - levels[1].lvl_mV)) + levels[1].lvl_mV;
-#else
-    // No random driver for nRF53DK available. So we return 0.
-    return 0;
-#endif
-}
-
-static unsigned int battery_level_pptt(unsigned int batt_mV, const struct battery_level_point *curve)
-{
-    return ((float)batt_mV / levels[0].lvl_mV) * levels[0].lvl_pptt;
-}
-
-#endif // VBATT
-
 static int get_battery_status(int *mV, int *percent)
 {
     unsigned int batt_pptt;
     int rc = battery_measure_enable(true);
     if (rc != 0) {
         LOG_ERR("Failed initialize battery measurement: %d", rc);
-        return -1;
+        return rc;
     }
-    // From https://github.com/zephyrproject-rtos/zephyr/blob/main/samples/boards/nrf/battery/src/main.c
     *mV = battery_sample();
 
+    /* Always switch off the divider, including when the ADC read fails. */
+    rc = battery_measure_enable(false);
+    if (rc != 0) {
+        LOG_ERR("Failed to disable battery measurement: %d", rc);
+        return rc;
+    }
     if (*mV < 0) {
         LOG_ERR("Failed to read battery voltage: %d", *mV);
-        return -1;
+        return *mV;
     }
 
     batt_pptt = battery_level_pptt(*mV, levels);
@@ -291,24 +290,20 @@ static int get_battery_status(int *mV, int *percent)
     LOG_DBG("%d mV; %u pptt", *mV, batt_pptt);
     *percent = batt_pptt / 100;
 
-    rc = battery_measure_enable(false);
-    if (rc != 0) {
-        LOG_ERR("Failed disable battery measurement: %d", rc);
-        return -1;
-    }
     return 0;
 }
 
 static void handle_battery_sample_timeout(struct k_work *item)
 {
+    ARG_UNUSED(item);
     int rc;
-    struct battery_sample_event evt;
+    struct battery_sample_event evt = {0};
 
     rc = get_battery_status(&evt.mV, &evt.percent);
     if (rc == 0) {
         zbus_chan_pub(&battery_sample_data_chan, &evt, K_MSEC(5));
     }
-    k_work_schedule(&battery_sample_work, K_MINUTES(BATTERY_SAMPLE_INTETRVAL_MINUTES));
+    k_work_schedule(&battery_sample_work, K_MINUTES(BATTERY_SAMPLE_INTERVAL_MINUTES));
 }
 
 static int battery_init(void)

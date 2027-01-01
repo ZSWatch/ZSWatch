@@ -15,11 +15,19 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include <battery/battery_ui.h>
 #include "battery_ui.h"
 #include "ui/utils/zsw_ui_utils.h"
+#include <zephyr/devicetree.h>
 #include <lvgl.h>
 #include <assert.h>
+
+#define PMIC_TEXT_COLOR 0x17384B
+#define CHART_HEIGHT 132
+
+// These boards configure fixed rail voltages. A disabled or missing rail has no setpoint.
+#define PMIC_RAIL(name) DT_CHILD(DT_NODELABEL(npm1300_regulators), name)
+#define PMIC_RAIL_UV(name) (DT_NODE_HAS_STATUS(PMIC_RAIL(name), okay) ? \
+                            DT_PROP_OR(PMIC_RAIL(name), regulator_min_microvolt, 0) : 0)
 
 // Common
 static void create_page_indicator(lv_obj_t *container, uint8_t num_leds);
@@ -87,10 +95,9 @@ static lv_chart_series_t *ui_charge_chart_series_1;
 static lv_chart_series_t *ui_charge_chart_series_2;
 
 static lv_obj_t *root_page = NULL;
-static int max_battery_samples;
 static on_clear_history on_clear_history_cb;
 
-void battery_ui_show(lv_obj_t *root, on_clear_history clear_hist_cb, int max_samples, bool include_pmic_ui)
+void battery_ui_show(lv_obj_t *root, on_clear_history clear_hist_cb, bool include_pmic_ui)
 {
     assert(root_page == NULL);
     on_clear_history_cb = clear_hist_cb;
@@ -112,8 +119,6 @@ void battery_ui_show(lv_obj_t *root, on_clear_history clear_hist_cb, int max_sam
     } else {
         lv_obj_set_style_bg_opa(root_page, LV_OPA_TRANSP, LV_PART_MAIN | LV_STATE_DEFAULT);
     }
-
-    max_battery_samples = max_samples;
 
     tv = lv_tileview_create(root_page);
     lv_obj_set_style_pad_all(tv, 0, LV_PART_MAIN);
@@ -140,37 +145,42 @@ void battery_ui_remove(void)
     root_page = NULL;
 }
 
-void battery_ui_add_measurement(int percent, int voltage)
+void battery_ui_set_history_size(uint32_t count)
 {
-    if (root_page) {
-        lv_chart_set_next_value(ui_charge_chart, ui_charge_chart_series_1, percent);
-        lv_chart_set_next_value(ui_charge_chart, ui_charge_chart_series_2, voltage);
-        lv_label_set_text_fmt(ui_percent_voltage_label, "%d%% / %.2fV", percent, voltage / 1000.0);
-    }
+    /* Reserve the last point for the latest sample, independent of the history interval. */
+    lv_chart_set_point_count(ui_charge_chart, count + 1);
+    int size = count < 19 ? 6 : 0;
+    lv_obj_set_style_size(ui_charge_chart, size, size, LV_PART_INDICATOR);
 }
 
-void battery_ui_update(int ttf, int tte, const char *status_text, const char *error_text, int charging)
+void battery_ui_set_measurement(uint32_t index, int percent, int voltage)
 {
-    int days, hours, minutes;
+    lv_chart_set_series_value_by_id(ui_charge_chart, ui_charge_chart_series_1, index, percent);
+    lv_chart_set_series_value_by_id(ui_charge_chart, ui_charge_chart_series_2, index, voltage);
+}
 
-    if (root_page && pmic_ui_enabled) {
-        zsw_ui_utils_seconds_to_day_hour_min(ttf, &days, &hours, &minutes);
-        if (ttf == 0) {
-            lv_label_set_text(ui_charging_label_ttf, "-");
-        } else {
-            lv_label_set_text_fmt(ui_charging_label_ttf, "%dd %dh %dm", days, hours, minutes);
-        }
-        zsw_ui_utils_seconds_to_day_hour_min(tte, &days, &hours, &minutes);
-        if (tte == 0) {
-            lv_label_set_text(ui_charging_label_tte, "-");
-        } else {
-            lv_label_set_text_fmt(ui_charging_label_tte, "%dd %dh %dm", days, hours, minutes);
-        }
+void battery_ui_update(const struct battery_sample_event *sample, const char *status_text, const char *error_text)
+{
+    if (!root_page) {
+        return;
+    }
 
+    battery_ui_set_measurement(lv_chart_get_point_count(ui_charge_chart) - 1, sample->percent, sample->mV);
+    int centivolts = (sample->mV + 5) / 10;
+    lv_label_set_text_fmt(ui_percent_voltage_label, "%d%% / %d.%02dV", sample->percent,
+                          centivolts / 100, centivolts % 100);
+    if (pmic_ui_enabled) {
+        char duration[20];
+        bool charging = sample->pmic_data_valid && sample->is_charging;
+        const char *state = charging ? "Charging" : (sample->vbus_connected ? "Plugged in" : "On battery");
+
+        zsw_ui_utils_format_duration(duration, sizeof(duration), zsw_battery_time_minutes(sample));
+        lv_label_set_text(ui_charging_label_ttf, charging ? duration : "-");
+        lv_label_set_text(ui_charging_label_tte, charging ? "-" : duration);
         lv_label_set_text(ui_charging_label_status, status_text);
         lv_label_set_text(ui_charging_label_error, error_text);
-        lv_label_set_text(ui_charging_label_state, charging ? "Charging" : "-");
-        lv_label_set_text_fmt(ui_charging_label, "Chg: %s", charging ? "Yes" : "No");
+        lv_label_set_text(ui_charging_label_state, sample->pmic_data_valid ? state : "-");
+        lv_label_set_text(ui_charging_label, !sample->pmic_data_valid ? "-" : (charging ? "Chg: Yes" : "Chg: No"));
     }
 }
 
@@ -254,12 +264,13 @@ void ui_Screen1_screen_init(lv_obj_t *ui_Screen1)
     lv_obj_set_align(ui_Label2, LV_ALIGN_TOP_MID);
     lv_obj_set_y(ui_Label2, 2);
     if (pmic_ui_enabled) {
-        lv_obj_set_x(ui_Label2, 20);
-        lv_label_set_text(ui_Label2, "nPM1300");
+        lv_obj_set_x(ui_Label2, 14);
+        lv_label_set_text_fmt(ui_Label2, "nPM1300 %dm", BATTERY_APP_SAMPLE_INTERVAL_MIN);
     } else {
         lv_label_set_text_fmt(ui_Label2, "Battery (%d min)", BATTERY_APP_SAMPLE_INTERVAL_MIN);
     }
-    lv_obj_set_style_text_color(ui_Label2, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_color_t text_color = pmic_ui_enabled ? lv_color_hex(PMIC_TEXT_COLOR) : lv_color_white();
+    lv_obj_set_style_text_color(ui_Label2, text_color, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_Label2, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_Label3 = lv_label_create(ui_root1);
@@ -273,13 +284,12 @@ void ui_Screen1_screen_init(lv_obj_t *ui_Screen1)
     lv_obj_set_style_text_opa(ui_Label3, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_charge_chart = lv_chart_create(ui_root1);
-    lv_obj_set_width(ui_charge_chart, 172);
-    lv_obj_set_height(ui_charge_chart, 146);
-    lv_obj_set_x(ui_charge_chart, -8);
+    lv_obj_set_width(ui_charge_chart, 154);
+    lv_obj_set_height(ui_charge_chart, CHART_HEIGHT);
+    lv_obj_set_x(ui_charge_chart, -12);
     lv_obj_set_y(ui_charge_chart, 0);
     lv_obj_set_align(ui_charge_chart, LV_ALIGN_CENTER);
     lv_chart_set_type(ui_charge_chart, LV_CHART_TYPE_LINE);
-    lv_chart_set_point_count(ui_charge_chart, max_battery_samples);
     lv_chart_set_range(ui_charge_chart, LV_CHART_AXIS_SECONDARY_Y, 3000, 4300);
     lv_chart_set_div_line_count(ui_charge_chart, 5, 0);
 
@@ -292,7 +302,8 @@ void ui_Screen1_screen_init(lv_obj_t *ui_Screen1)
     lv_obj_set_style_line_width(scale_y2, 0, LV_PART_INDICATOR);
     lv_obj_set_style_line_width(scale_y2, 0, LV_PART_MAIN);
     lv_scale_set_label_show(scale_y2, true);
-    lv_obj_set_height(scale_y2, 146);
+    lv_obj_set_style_text_color(scale_y2, text_color, LV_PART_INDICATOR);
+    lv_obj_set_height(scale_y2, CHART_HEIGHT);
     lv_obj_align_to(scale_y2, ui_charge_chart, LV_ALIGN_OUT_RIGHT_MID, 4, 0);
 
     // Add callback so we can format the ticks
@@ -312,12 +323,6 @@ void ui_Screen1_screen_init(lv_obj_t *ui_Screen1)
     lv_obj_set_style_line_opa(ui_charge_chart, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_line_width(ui_charge_chart, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
 
-    if (max_battery_samples < 20) {
-        lv_obj_set_style_size(ui_charge_chart, 6, 6, LV_PART_INDICATOR | LV_STATE_DEFAULT);
-    } else {
-        lv_obj_set_style_size(ui_charge_chart, 0, 0, LV_PART_INDICATOR | LV_STATE_DEFAULT);
-    }
-
     lv_obj_set_style_line_color(ui_charge_chart, lv_color_hex(0x4040FF), LV_PART_ITEMS | LV_STATE_DEFAULT);
     lv_obj_set_style_line_opa(ui_charge_chart, LV_OPA_COVER, LV_PART_ITEMS | LV_STATE_DEFAULT);
     lv_obj_set_style_text_color(ui_charge_chart, lv_color_hex(0xFFFFFF), LV_PART_ITEMS | LV_STATE_DEFAULT);
@@ -328,8 +333,8 @@ void ui_Screen1_screen_init(lv_obj_t *ui_Screen1)
     ui_Label1 = lv_label_create(ui_root1);
     lv_obj_set_width(ui_Label1, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_Label1, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_Label1, -23);
-    lv_obj_set_y(ui_Label1, -80);
+    lv_obj_set_x(ui_Label1, -32);
+    lv_obj_set_y(ui_Label1, -74);
     lv_obj_set_align(ui_Label1, LV_ALIGN_RIGHT_MID);
     lv_label_set_text(ui_Label1, "V");
     lv_obj_set_style_text_color(ui_Label1, lv_color_hex(0x1EB931), LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -340,8 +345,8 @@ void ui_Screen1_screen_init(lv_obj_t *ui_Screen1)
         lv_img_set_src(ui_nrf_icon, "S:ui_img_nrf_icon_png.bin");
         lv_obj_set_width(ui_nrf_icon, LV_SIZE_CONTENT);   /// 24
         lv_obj_set_height(ui_nrf_icon, LV_SIZE_CONTENT);    /// 21
-        lv_obj_set_x(ui_nrf_icon, -30);
-        lv_obj_set_y(ui_nrf_icon, 0);
+        lv_obj_set_x(ui_nrf_icon, -48);
+        lv_obj_set_y(ui_nrf_icon, 3);
         lv_obj_set_align(ui_nrf_icon, LV_ALIGN_TOP_MID);
         lv_obj_add_flag(ui_nrf_icon, LV_OBJ_FLAG_ADV_HITTEST);     /// Flags
         lv_obj_clear_flag(ui_nrf_icon, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
@@ -353,21 +358,21 @@ void ui_Screen1_screen_init(lv_obj_t *ui_Screen1)
     if (pmic_ui_enabled) {
         lv_obj_set_x(ui_percent_voltage_label, -38);
     }
-    lv_obj_set_y(ui_percent_voltage_label, -10);
+    lv_obj_set_y(ui_percent_voltage_label, pmic_ui_enabled ? -17 : -10);
     lv_obj_set_align(ui_percent_voltage_label, LV_ALIGN_BOTTOM_MID);
-    lv_label_set_text(ui_percent_voltage_label, "68% / 4.2V ");
-    lv_obj_set_style_text_color(ui_percent_voltage_label, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_label_set_text(ui_percent_voltage_label, "-");
+    lv_obj_set_style_text_color(ui_percent_voltage_label, text_color, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_percent_voltage_label, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     if (pmic_ui_enabled) {
         ui_charging_label = lv_label_create(ui_root1);
         lv_obj_set_width(ui_charging_label, LV_SIZE_CONTENT);   /// 1
         lv_obj_set_height(ui_charging_label, LV_SIZE_CONTENT);    /// 1
-        lv_obj_set_x(ui_charging_label, 38);
-        lv_obj_set_y(ui_charging_label, -10);
+        lv_obj_set_x(ui_charging_label, 43);
+        lv_obj_set_y(ui_charging_label, -17);
         lv_obj_set_align(ui_charging_label, LV_ALIGN_BOTTOM_MID);
         lv_label_set_text(ui_charging_label, "-");
-        lv_obj_set_style_text_color(ui_charging_label, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_text_color(ui_charging_label, text_color, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_text_opa(ui_charging_label, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
     }
 }
@@ -393,7 +398,7 @@ void ui_Screen2_screen_init(lv_obj_t *ui_Screen2)
     lv_obj_set_y(ui_Label4, 2);
     lv_obj_set_align(ui_Label4, LV_ALIGN_TOP_MID);
     lv_label_set_text(ui_Label4, "nPM1300");
-    lv_obj_set_style_text_color(ui_Label4, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_color(ui_Label4, lv_color_hex(PMIC_TEXT_COLOR), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_Label4, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_nrf_icon1 = lv_img_create(ui_root2);
@@ -411,8 +416,8 @@ void ui_Screen2_screen_init(lv_obj_t *ui_Screen2)
     lv_obj_set_height(ui_charging_label_state, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_y(ui_charging_label_state, -10);
     lv_obj_set_align(ui_charging_label_state, LV_ALIGN_BOTTOM_MID);
-    lv_label_set_text(ui_charging_label_state, "N/A");
-    lv_obj_set_style_text_color(ui_charging_label_state, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_label_set_text(ui_charging_label_state, "-");
+    lv_obj_set_style_text_color(ui_charging_label_state, lv_color_hex(PMIC_TEXT_COLOR), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_charging_label_state, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_Container9 = lv_obj_create(ui_root2);
@@ -515,7 +520,7 @@ void ui_Screen2_screen_init(lv_obj_t *ui_Screen2)
     lv_obj_set_align(ui_charging_label_ttf, LV_ALIGN_CENTER);
 
     lv_obj_set_style_text_align(ui_charging_label_ttf, LV_TEXT_ALIGN_LEFT, 0);
-    lv_label_set_text(ui_charging_label_ttf, "12m");
+    lv_label_set_text(ui_charging_label_ttf, "-");
     lv_obj_set_style_text_color(ui_charging_label_ttf, lv_color_hex(0x493838), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_charging_label_ttf, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -524,7 +529,7 @@ void ui_Screen2_screen_init(lv_obj_t *ui_Screen2)
     lv_obj_set_height(ui_charging_label_tte, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_align(ui_charging_label_tte, LV_ALIGN_CENTER);
     lv_obj_set_style_text_align(ui_charging_label_tte, LV_TEXT_ALIGN_LEFT, 0);
-    lv_label_set_text(ui_charging_label_tte, "2h");
+    lv_label_set_text(ui_charging_label_tte, "-");
     lv_obj_set_style_text_color(ui_charging_label_tte, lv_color_hex(0x493838), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_charging_label_tte, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -533,7 +538,7 @@ void ui_Screen2_screen_init(lv_obj_t *ui_Screen2)
     lv_obj_set_height(ui_charging_label_status, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_align(ui_charging_label_status, LV_ALIGN_CENTER);
     lv_obj_set_style_text_align(ui_charging_label_status, LV_TEXT_ALIGN_LEFT, 0);
-    lv_label_set_text(ui_charging_label_status, "Idle");
+    lv_label_set_text(ui_charging_label_status, "-");
     lv_obj_set_style_text_color(ui_charging_label_status, lv_color_hex(0x493838), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_charging_label_status, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -542,9 +547,18 @@ void ui_Screen2_screen_init(lv_obj_t *ui_Screen2)
     lv_obj_set_height(ui_charging_label_error, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_align(ui_charging_label_error, LV_ALIGN_CENTER);
     lv_obj_set_style_text_align(ui_charging_label_error, LV_TEXT_ALIGN_LEFT, 0);
-    lv_label_set_text(ui_charging_label_error, "None");
+    lv_label_set_text(ui_charging_label_error, "-");
     lv_obj_set_style_text_color(ui_charging_label_error, lv_color_hex(0x493838), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_charging_label_error, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+}
+
+static void battery_ui_set_rail_voltage(lv_obj_t *label, int microvolts)
+{
+    if (microvolts > 0) {
+        lv_label_set_text_fmt(label, "%d.%dV", microvolts / 1000000, (microvolts / 100000) % 10);
+    } else {
+        lv_label_set_text(label, "-");
+    }
 }
 
 void ui_Screen3_screen_init(lv_obj_t *ui_Screen3)
@@ -567,8 +581,8 @@ void ui_Screen3_screen_init(lv_obj_t *ui_Screen3)
     lv_obj_set_x(ui_Label6, 20);
     lv_obj_set_y(ui_Label6, 2);
     lv_obj_set_align(ui_Label6, LV_ALIGN_TOP_MID);
-    lv_label_set_text(ui_Label6, "nPM1300");
-    lv_obj_set_style_text_color(ui_Label6, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_label_set_text(ui_Label6, "Setpoints");
+    lv_obj_set_style_text_color(ui_Label6, lv_color_hex(PMIC_TEXT_COLOR), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_Label6, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_nrf_icon2 = lv_img_create(ui_root3);
@@ -679,7 +693,7 @@ void ui_Screen3_screen_init(lv_obj_t *ui_Screen3)
     lv_obj_set_width(ui_charging_label4, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_charging_label4, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_align(ui_charging_label4, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_charging_label4, "1.8V");
+    battery_ui_set_rail_voltage(ui_charging_label4, PMIC_RAIL_UV(buck1));
     lv_obj_set_style_text_color(ui_charging_label4, lv_color_hex(0x493838), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_charging_label4, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -687,7 +701,7 @@ void ui_Screen3_screen_init(lv_obj_t *ui_Screen3)
     lv_obj_set_width(ui_charging_label5, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_charging_label5, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_align(ui_charging_label5, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_charging_label5, "3.0V");
+    battery_ui_set_rail_voltage(ui_charging_label5, PMIC_RAIL_UV(buck2));
     lv_obj_set_style_text_color(ui_charging_label5, lv_color_hex(0x493838), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_charging_label5, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -695,7 +709,7 @@ void ui_Screen3_screen_init(lv_obj_t *ui_Screen3)
     lv_obj_set_width(ui_charging_label8, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_charging_label8, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_align(ui_charging_label8, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_charging_label8, "3.3V");
+    battery_ui_set_rail_voltage(ui_charging_label8, PMIC_RAIL_UV(ldo1));
     lv_obj_set_style_text_color(ui_charging_label8, lv_color_hex(0x493838), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_charging_label8, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -703,7 +717,7 @@ void ui_Screen3_screen_init(lv_obj_t *ui_Screen3)
     lv_obj_set_width(ui_charging_label9, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_charging_label9, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_align(ui_charging_label9, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_charging_label9, "...");
+    battery_ui_set_rail_voltage(ui_charging_label9, PMIC_RAIL_UV(ldo2));
     lv_obj_set_style_text_color(ui_charging_label9, lv_color_hex(0x493838), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_charging_label9, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
 }

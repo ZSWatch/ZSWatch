@@ -109,8 +109,7 @@ static void collect(void)
         data.battery_percent = battery.percent;
         data.battery_mv = battery.mV;
         data.battery_charging = battery.is_charging;
-        float seconds = battery.is_charging ? battery.ttf : battery.tte;
-        data.battery_minutes_left = battery.pmic_data_valid && seconds > 0 ? (int)(seconds / 60) : -1;
+        data.battery_minutes_left = zsw_battery_time_minutes(&battery);
     }
 
 #ifdef CONFIG_ZSW_HR_MANAGER

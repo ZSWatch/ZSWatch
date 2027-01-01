@@ -114,6 +114,7 @@ Builds with `boards/test_mode.conf` expose the Zephyr shell on a pseudo terminal
 | `pairable on` / `pairable off` | Open or close the BLE pairing window, as the Pairable setting does. It closes again after 60 s |
 | `event weather <code> <temp_C> [wind_kmh] [wind_dir_deg] [humidity]` | Inject a weather update as if it came from the phone. `code` is an [OpenWeatherMap condition code](https://openweathermap.org/weather-conditions), e.g. `800` clear, `803` clouds, `501` rain, `601` snow, `741` fog, `211` thunderstorm |
 | `event time <hour> <minute> [second]` | Inject a phone time sync, keeping today's date; seconds default to zero |
-| `event battery <percent> [charging]` | Inject a battery sample |
+| `battery` | Show the latest battery sample. On nPM1300 boards this includes the charger phase and error register. Estimates round up to whole minutes. A dash means no estimate is available. |
+| `event battery <percent> [mode]` | Inject a sample with `0` for discharging, `1` for charging or `done` for charge complete with USB connected. Try `event battery 90 1` for 30 minutes to full, then `event battery 87 done` to check that both estimates disappear. |
 | `lv_timers` | Count LVGL timers and running animations, to check nothing keeps animating |
 | `lv_heap` | LVGL heap use and its peak since boot. Needs `CONFIG_SYS_HEAP_RUNTIME_STATS=y`; `kernel heap` shows the system heap the same way |

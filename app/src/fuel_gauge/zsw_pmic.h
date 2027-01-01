@@ -1,23 +1,14 @@
-#ifndef __ZSW_PMIC__H__
-#define __ZSW_PMIC__H__
-#include "events/battery_event.h"
+#pragma once
 
-int zsw_pmic_get_full_state(struct battery_sample_event *sample);
+struct battery_sample_event;
 
 /**
- * @brief Get whether VBUS (USB power) is connected to the PMIC.
+ * @brief Get the charger phase reported to the fuel gauge.
  *
- * @return true if VBUS is connected, false otherwise.
- */
-int zsw_pmic_get_vbus_connected(void);
-
-/**
- * @brief Get a human-readable string for the charger status register value.
- *
- * @param status Raw BCHGCHARGESTATUS register value.
+ * @param sample Published PMIC sample including VBUS and charger status.
  * @return Pointer to a static string describing the charger status.
  */
-const char *zsw_pmic_charger_status_str(int status);
+const char *zsw_pmic_charger_status_str(const struct battery_sample_event *sample);
 
 /**
  * @brief Get a human-readable string for the charger error register value.
@@ -45,5 +36,3 @@ int zsw_pmic_power_down(void);
  * @return 0 if successful, otherwise an error code.
  */
 int zsw_pmic_reset(void);
-
-#endif /* __ZSW_PMIC__H__ */

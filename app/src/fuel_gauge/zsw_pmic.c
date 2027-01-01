@@ -15,8 +15,9 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <errno.h>
+#include <math.h>
 #include <stdio.h>
-#include <stdlib.h>
 
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
@@ -27,7 +28,6 @@
 #include <zephyr/drivers/sensor/npm13xx_charger.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/zbus/zbus.h>
-#include <events/activity_event.h>
 #include <events/zsw_periodic_event.h>
 #include <events/battery_event.h>
 #include "nrf_fuel_gauge.h"
@@ -35,81 +35,67 @@
 
 LOG_MODULE_REGISTER(zsw_pmic, LOG_LEVEL_WRN);
 
-#define ZSW_NOT_WORN_STATIONARY_CURRENT 0.0005 // 50uA. TODO remeasure this value and make Kconfig
+#define CHARGER_NODE DT_NODELABEL(npm1300_charger)
 
-/* nPM1300 CHARGER.BCHGCHARGESTATUS register bitmasks */
+/* nPM1300 BCHGCHARGESTATUS and VBUSINSTATUS register bits */
 #define NPM1300_CHG_STATUS_COMPLETE_MASK BIT(1)
 #define NPM1300_CHG_STATUS_TRICKLE_MASK  BIT(2)
-#define NPM1300_CHG_STATUS_CC_MASK   BIT(3)
-#define NPM1300_CHG_STATUS_CV_MASK   BIT(4)
+#define NPM1300_CHG_STATUS_CC_MASK       BIT(3)
+#define NPM1300_CHG_STATUS_CV_MASK       BIT(4)
+#define NPM1300_VBUS_PRESENT_MASK        BIT(0)
+#define NPM1300_VBUS_CUR_LIMIT_MASK      BIT(1)
 
-static void zbus_activity_event_callback(const struct zbus_channel *chan);
 static void zbus_periodic_slow_10s_callback(const struct zbus_channel *chan);
-static int read_sensors(const struct device *charger, float *voltage, float *current, float *temp, int *status,
-                        int *error);
-static int charge_status_inform(int32_t chg_status);
-
-ZBUS_CHAN_DECLARE(activity_state_data_chan);
-ZBUS_LISTENER_DEFINE(pmic_activity_state_event_lis, zbus_activity_event_callback);
-ZBUS_CHAN_ADD_OBS(activity_state_data_chan, pmic_activity_state_event_lis, 1);
+static void sample_battery(struct k_work *work);
 
 ZBUS_CHAN_DECLARE(periodic_event_10s_chan);
 ZBUS_LISTENER_DEFINE(zsw_pmic_slow_lis, zbus_periodic_slow_10s_callback);
-
 ZBUS_CHAN_DECLARE(battery_sample_data_chan);
 
+static K_WORK_DEFINE(battery_work, sample_battery);
 static const struct device *pmic = DEVICE_DT_GET(DT_NODELABEL(npm1300_pmic));
-static const struct device *charger = DEVICE_DT_GET(DT_NODELABEL(npm1300_charger));
+static const struct device *charger = DEVICE_DT_GET(CHARGER_NODE);
 static const struct device *regulators = DEVICE_DT_GET(DT_NODELABEL(npm1300_regulators));
-
-static float max_charge_current;
-static float term_charge_current;
-static int64_t ref_time;
-static bool vbus_connected;
 
 static const struct battery_model battery_model = {
 #include "ld403533.inc"
 };
 
-static void zbus_activity_event_callback(const struct zbus_channel *chan)
+static enum nrf_fuel_gauge_charge_state charge_state(const struct battery_sample_event *sample)
 {
-    int ret;
-    float voltage;
-    float current;
-    float temp;
-    int status;
-    int error;
+    if (!sample->vbus_connected) {
+        return NRF_FUEL_GAUGE_CHARGE_STATE_IDLE;
+    }
 
-    ret = read_sensors(charger, &voltage, &current, &temp, &status, &error);
-    if (ret != 0) {
-        LOG_ERR("Error: Could not read from charger device\n");
-        return;
+    int status = sample->status;
+    if (status & NPM1300_CHG_STATUS_COMPLETE_MASK) {
+        return NRF_FUEL_GAUGE_CHARGE_STATE_COMPLETE;
+    } else if (status & NPM1300_CHG_STATUS_TRICKLE_MASK) {
+        return NRF_FUEL_GAUGE_CHARGE_STATE_TRICKLE;
+    } else if (status & NPM1300_CHG_STATUS_CC_MASK) {
+        return sample->vbus_current_limited ? NRF_FUEL_GAUGE_CHARGE_STATE_CC_VBUS_LIMITED : NRF_FUEL_GAUGE_CHARGE_STATE_CC;
+    } else if (status & NPM1300_CHG_STATUS_CV_MASK) {
+        return NRF_FUEL_GAUGE_CHARGE_STATE_CV;
     }
-    const struct activity_state_event *event = zbus_chan_const_msg(chan);
-    switch (event->state) {
-        case ZSW_ACTIVITY_STATE_NOT_WORN_STATIONARY:
-            // TODO must be called in same contect as nrf_fuel_gauge_process
-            //nrf_fuel_gauge_idle_set(voltage, temp, ZSW_NOT_WORN_STATIONARY_CURRENT);
-            break;
-        case ZSW_ACTIVITY_STATE_ACTIVE:
-        case ZSW_ACTIVITY_STATE_INACTIVE:
-            // TODO resume
-            break;
-    }
+    return NRF_FUEL_GAUGE_CHARGE_STATE_IDLE;
 }
 
-const char *zsw_pmic_charger_status_str(int status)
+const char *zsw_pmic_charger_status_str(const struct battery_sample_event *sample)
 {
-    if (status & NPM1300_CHG_STATUS_CV_MASK) {
-        return "C.Volt";
-    } else if (status & NPM1300_CHG_STATUS_CC_MASK) {
-        return "C.Current";
-    } else if (status & NPM1300_CHG_STATUS_TRICKLE_MASK) {
-        return "Trickle";
-    } else if (status & NPM1300_CHG_STATUS_COMPLETE_MASK) {
-        return "Done";
+    switch (charge_state(sample)) {
+        case NRF_FUEL_GAUGE_CHARGE_STATE_COMPLETE:
+            return "Done";
+        case NRF_FUEL_GAUGE_CHARGE_STATE_TRICKLE:
+            return "Trickle";
+        case NRF_FUEL_GAUGE_CHARGE_STATE_CC:
+            return "C.Current";
+        case NRF_FUEL_GAUGE_CHARGE_STATE_CC_VBUS_LIMITED:
+            return "CC limit";
+        case NRF_FUEL_GAUGE_CHARGE_STATE_CV:
+            return "C.Volt";
+        default:
+            return "Idle";
     }
-    return "Idle";
 }
 
 const char *zsw_pmic_charger_error_str(int error)
@@ -154,218 +140,221 @@ const char *zsw_pmic_charger_error_str(int error)
     return error_buf;
 }
 
-static bool is_charging_from_status(int status)
+static int read_sensors(struct battery_sample_event *sample)
 {
-    return (status & NPM1300_CHG_STATUS_CC_MASK) || (status & NPM1300_CHG_STATUS_CV_MASK) ||
-           (status & NPM1300_CHG_STATUS_TRICKLE_MASK);
+    struct sensor_value value;
+    int ret = sensor_sample_fetch(charger);
+    if (ret < 0) {
+        return ret;
+    }
+
+    ret = sensor_channel_get(charger, SENSOR_CHAN_GAUGE_VOLTAGE, &value);
+    if (ret < 0) {
+        return ret;
+    }
+    sample->mV = sensor_value_to_milli(&value);
+
+    /* With the thermistor disabled, GAUGE_TEMP returns -ENOTSUP. */
+    sample->temperature_is_die = DT_PROP(CHARGER_NODE, thermistor_ohms) == 0;
+    enum sensor_channel temp_channel = sample->temperature_is_die ? SENSOR_CHAN_DIE_TEMP : SENSOR_CHAN_GAUGE_TEMP;
+    ret = sensor_channel_get(charger, temp_channel, &value);
+    if (ret < 0) {
+        return ret;
+    }
+    sample->temperature = sensor_value_to_float(&value);
+
+    ret = sensor_channel_get(charger, SENSOR_CHAN_GAUGE_AVG_CURRENT, &value);
+    if (ret < 0) {
+        return ret;
+    }
+    sample->avg_current = sensor_value_to_float(&value);
+
+    ret = sensor_channel_get(charger, SENSOR_CHAN_NPM13XX_CHARGER_STATUS, &value);
+    if (ret < 0) {
+        return ret;
+    }
+    sample->status = value.val1;
+
+    ret = sensor_channel_get(charger, SENSOR_CHAN_NPM13XX_CHARGER_ERROR, &value);
+    if (ret < 0) {
+        return ret;
+    }
+    sample->error = value.val1;
+
+    ret = sensor_channel_get(charger, SENSOR_CHAN_NPM13XX_CHARGER_VBUS_STATUS, &value);
+    if (ret < 0) {
+        return ret;
+    }
+    sample->vbus_connected = (value.val1 & NPM1300_VBUS_PRESENT_MASK) != 0;
+    sample->vbus_current_limited = (value.val1 & NPM1300_VBUS_CUR_LIMIT_MASK) != 0;
+
+    /* USB-C current capability is optional and does not indicate VBUS presence. */
+    if (sample->vbus_connected &&
+        sensor_attr_get(charger, SENSOR_CHAN_CURRENT, SENSOR_ATTR_UPPER_THRESH, &value) == 0) {
+        sample->vbus_current_limit_ma = sensor_value_to_milli(&value);
+    }
+    return 0;
 }
 
-static void check_battery_voltage_cutoff(int mV)
+static int fuel_gauge_init(float voltage, float current, float temperature)
 {
-    if (!vbus_connected && mV <= CONFIG_ZSW_PMIC_BATTERY_CUTOFF_VOLTAGE_MV) {
-        LOG_WRN("Battery voltage below cutoff, entering power down mode\n");
+    struct nrf_fuel_gauge_init_parameters parameters = {
+        .model = &battery_model,
+        .v0 = voltage,
+        .i0 = current,
+        .t0 = temperature,
+    };
+    int ret = nrf_fuel_gauge_init(&parameters, NULL);
+    if (ret < 0) {
+        return ret;
+    }
+
+    /* TTF needs the configured charge and termination currents in amperes. */
+    const float limit = DT_PROP(CHARGER_NODE, current_microamp) / 1000000.0f;
+    union nrf_fuel_gauge_ext_state_info_data info = { .charge_current_limit = limit };
+    ret = nrf_fuel_gauge_ext_state_update(NRF_FUEL_GAUGE_EXT_STATE_INFO_CHARGE_CURRENT_LIMIT, &info);
+    if (ret < 0) {
+        return ret;
+    }
+
+    info.charge_term_current = limit * DT_PROP(CHARGER_NODE, term_current_percent) / 100.0f;
+    return nrf_fuel_gauge_ext_state_update(NRF_FUEL_GAUGE_EXT_STATE_INFO_TERM_CURRENT, &info);
+}
+
+static int update_fuel_gauge(struct battery_sample_event *sample, int64_t conversion_start)
+{
+    static int64_t ref_time;
+    static int64_t tte_ready_at;
+    static bool previous_tte_valid;
+    static bool initialized;
+    static bool last_vbus;
+    static enum nrf_fuel_gauge_charge_state last_state;
+    float voltage = sample->mV / 1000.0f;
+    /* Zephyr reports positive charge current. The fuel gauge expects negative. */
+    float current = -sample->avg_current;
+    enum nrf_fuel_gauge_charge_state state = charge_state(sample);
+    int ret;
+
+    if (!initialized) {
+        ret = fuel_gauge_init(voltage, current, sample->temperature);
+        if (ret < 0) {
+            return ret;
+        }
+        ref_time = conversion_start;
+    }
+
+    if (!initialized || last_vbus != sample->vbus_connected) {
+        ret = nrf_fuel_gauge_ext_state_update(sample->vbus_connected ?
+                                              NRF_FUEL_GAUGE_EXT_STATE_INFO_VBUS_CONNECTED :
+                                              NRF_FUEL_GAUGE_EXT_STATE_INFO_VBUS_DISCONNECTED, NULL);
+        if (ret < 0) {
+            return ret;
+        }
+        last_vbus = sample->vbus_connected;
+        if (!last_vbus) {
+            /* The gauge can retain a finite TTE learned at zero current on VBUS.
+             * Require its minimum observation interval on battery before publishing TTE.
+             */
+            struct nrf_fuel_gauge_config_parameters defaults;
+            nrf_fuel_gauge_opt_params_default_get(&defaults);
+            tte_ready_at = conversion_start + (int64_t)(defaults.tte_min_time * 1000.0f);
+            previous_tte_valid = false;
+        }
+    }
+
+    if (!initialized || last_state != state) {
+        union nrf_fuel_gauge_ext_state_info_data info = { .charge_state = state };
+        ret = nrf_fuel_gauge_ext_state_update(NRF_FUEL_GAUGE_EXT_STATE_INFO_CHARGE_STATE_CHANGE, &info);
+        if (ret < 0) {
+            return ret;
+        }
+        last_state = state;
+    }
+    initialized = true;
+
+    float delta = (float)k_uptime_delta(&ref_time) / 1000.0f;
+    float soc = nrf_fuel_gauge_process(voltage, current, sample->temperature, delta, NULL);
+    if (!isfinite(soc)) {
+        initialized = false;
+        return -ERANGE;
+    }
+    sample->percent = (int)CLAMP(soc, 0.0f, 100.0f);
+    sample->is_charging = state != NRF_FUEL_GAUGE_CHARGE_STATE_IDLE && state != NRF_FUEL_GAUGE_CHARGE_STATE_COMPLETE;
+    sample->pmic_data_valid = true;
+
+    /* The library may return NaN while it learns the rate, or retain an old estimate. */
+    if (sample->is_charging) {
+        float ttf = nrf_fuel_gauge_ttf_get();
+        sample->ttf = isfinite(ttf) && ttf > 0.0f ? ttf : 0.0f;
+    } else if (!sample->vbus_connected && conversion_start >= tte_ready_at) {
+        /* Isolated finite readings between NaNs can still reflect the old rate. */
+        float tte = nrf_fuel_gauge_tte_get();
+        bool valid = isfinite(tte) && tte > 0.0f;
+        sample->tte = valid && previous_tte_valid ? tte : 0.0f;
+        previous_tte_valid = valid;
+    }
+
+    LOG_DBG("SoC: %.2f, TTE: %.0f, TTF: %.0f", soc, sample->tte, sample->ttf);
+    return 0;
+}
+
+static void sample_battery(struct k_work *work)
+{
+    ARG_UNUSED(work);
+    struct battery_sample_event sample = {0};
+
+    int64_t conversion_start = k_uptime_get();
+    int ret = read_sensors(&sample);
+    if (ret < 0) {
+        LOG_ERR("Could not read charger: %d", ret);
+        return;
+    }
+
+    ret = update_fuel_gauge(&sample, conversion_start);
+    if (ret == 0) {
+        ret = zbus_chan_pub(&battery_sample_data_chan, &sample, K_MSEC(50));
+        if (ret < 0) {
+            LOG_ERR("Could not publish battery sample: %d", ret);
+        }
+    } else {
+        LOG_ERR("Could not update fuel gauge: %d", ret);
+    }
+
+    if (!sample.vbus_connected && sample.mV <= CONFIG_ZSW_PMIC_BATTERY_CUTOFF_VOLTAGE_MV) {
+        LOG_WRN("Battery voltage below cutoff, entering power down mode");
         zsw_pmic_power_down();
     }
 }
 
-static int charge_status_inform(int32_t chg_status)
-{
-    union nrf_fuel_gauge_ext_state_info_data state_info;
-
-    if (chg_status & NPM1300_CHG_STATUS_COMPLETE_MASK) {
-        LOG_INF("Charge complete");
-        state_info.charge_state = NRF_FUEL_GAUGE_CHARGE_STATE_COMPLETE;
-    } else if (chg_status & NPM1300_CHG_STATUS_TRICKLE_MASK) {
-        LOG_INF("Trickle charging");
-        state_info.charge_state = NRF_FUEL_GAUGE_CHARGE_STATE_TRICKLE;
-    } else if (chg_status & NPM1300_CHG_STATUS_CC_MASK) {
-        LOG_INF("Constant current charging");
-        state_info.charge_state = NRF_FUEL_GAUGE_CHARGE_STATE_CC;
-    } else if (chg_status & NPM1300_CHG_STATUS_CV_MASK) {
-        LOG_INF("Constant voltage charging");
-        state_info.charge_state = NRF_FUEL_GAUGE_CHARGE_STATE_CV;
-    } else {
-        LOG_INF("Charger idle");
-        state_info.charge_state = NRF_FUEL_GAUGE_CHARGE_STATE_IDLE;
-    }
-
-    return nrf_fuel_gauge_ext_state_update(NRF_FUEL_GAUGE_EXT_STATE_INFO_CHARGE_STATE_CHANGE,
-                                           &state_info);
-}
-
 static void zbus_periodic_slow_10s_callback(const struct zbus_channel *chan)
 {
-    int ret;
-    struct battery_sample_event evt;
-
-    ret = zsw_pmic_get_full_state(&evt);
-    if (ret < 0) {
-        LOG_ERR("Error: Could not read from charger device\n");
-        return;
-    }
-
-    zbus_chan_pub(&battery_sample_data_chan, &evt, K_MSEC(50));
-
-    check_battery_voltage_cutoff(evt.mV);
-}
-
-static int read_sensors(const struct device *charger, float *voltage, float *current, float *temp, int *status,
-                        int *error)
-{
-    struct sensor_value value;
-    int ret;
-
-    ret = sensor_sample_fetch(charger);
-    if (ret < 0) {
-        return ret;
-    }
-
-    sensor_channel_get(charger, SENSOR_CHAN_GAUGE_VOLTAGE, &value);
-    *voltage = (float)value.val1 + ((float)value.val2 / 1000000);
-
-    sensor_channel_get(charger, SENSOR_CHAN_GAUGE_TEMP, &value);
-    *temp = (float)value.val1 + ((float)value.val2 / 1000000);
-
-    sensor_channel_get(charger, SENSOR_CHAN_GAUGE_AVG_CURRENT, &value);
-    *current = (float)value.val1 + ((float)value.val2 / 1000000);
-
-    if (status != NULL) {
-        sensor_channel_get(charger, SENSOR_CHAN_NPM13XX_CHARGER_STATUS, &value);
-        *status = value.val1;
-    }
-
-    if (error != NULL) {
-        sensor_channel_get(charger, SENSOR_CHAN_NPM13XX_CHARGER_ERROR, &value);
-        *error = value.val1;
-    }
-
-    return 0;
-}
-
-static int fuel_gauge_init(const struct device *charger)
-{
-    struct sensor_value value;
-    struct nrf_fuel_gauge_init_parameters parameters = { .model = &battery_model, .opt_params = NULL };
-    int ret;
-
-    ret = read_sensors(charger, &parameters.v0, &parameters.i0, &parameters.t0, NULL, NULL);
-    if (ret < 0) {
-        return ret;
-    }
-
-    /* Store charge nominal and termination current, needed for ttf calculation */
-    sensor_channel_get(charger, SENSOR_CHAN_GAUGE_DESIRED_CHARGING_CURRENT, &value);
-    max_charge_current = (float)value.val1 + ((float)value.val2 / 1000000);
-    term_charge_current = max_charge_current / 10.f;
-
-    nrf_fuel_gauge_init(&parameters, NULL);
-
-    LOG_WRN("nRF Fuel Gauge version: %s", nrf_fuel_gauge_version);
-
-    ref_time = k_uptime_get();
-
-    return 0;
+    ARG_UNUSED(chan);
+    k_work_submit(&battery_work);
 }
 
 static void event_callback(const struct device *dev, struct gpio_callback *cb, uint32_t pins)
 {
-    LOG_DBG("Event detected\n");
-    if (BIT(NPM13XX_EVENT_CHG_COMPLETED) & pins) {
-        LOG_DBG("Charging completed\n");
+    ARG_UNUSED(dev);
+    ARG_UNUSED(cb);
+    if (pins & BIT(NPM13XX_EVENT_CHG_ERROR)) {
+        LOG_ERR("Charging error");
     }
-    if (BIT(NPM13XX_EVENT_VBUS_DETECTED) & pins) {
-        vbus_connected = true;
-        LOG_DBG("VBUS detected\n");
-    }
-    if (BIT(NPM13XX_EVENT_VBUS_REMOVED) & pins) {
-        vbus_connected = false;
-        LOG_DBG("VBUS removed\n");
-    }
-    if (BIT(NPM13XX_EVENT_CHG_ERROR) & pins) {
-        LOG_ERR("Charging error\n");
-    }
-}
-
-int zsw_pmic_get_full_state(struct battery_sample_event *sample)
-{
-    static int32_t chg_status_prev;
-
-    int ret;
-    int error;
-    float voltage;
-    float current;
-    float temp;
-    float soc;
-    float tte;
-    float ttf;
-    float delta;
-    int32_t chg_status;
-    struct sensor_value vbus_val;
-    int vbus_ma = 0;
-
-    ret = read_sensors(charger, &voltage, &current, &temp, &chg_status, &error);
-    if (ret < 0) {
-        LOG_ERR("Error: Could not read from charger device\n");
-        return ret;
-    }
-
-    ret = sensor_attr_get(charger, SENSOR_CHAN_CURRENT, SENSOR_ATTR_UPPER_THRESH, &vbus_val);
-    if (ret == 0) {
-        vbus_ma = (vbus_val.val1 * 1000) + (vbus_val.val2 / 1000);
-    }
-
-    ret = nrf_fuel_gauge_ext_state_update(
-              vbus_connected ? NRF_FUEL_GAUGE_EXT_STATE_INFO_VBUS_CONNECTED
-              : NRF_FUEL_GAUGE_EXT_STATE_INFO_VBUS_DISCONNECTED,
-              NULL);
-    if (ret < 0) {
-        LOG_ERR("Could not inform of state");
-        return ret;
-    }
-
-    if (chg_status != chg_status_prev) {
-        chg_status_prev = chg_status;
-
-        ret = charge_status_inform(chg_status);
-        if (ret < 0) {
-            LOG_ERR("Could not inform of charge status");
-            return ret;
-        }
-    }
-
-    delta = (float) k_uptime_delta(&ref_time) / 1000.f;
-
-    soc = nrf_fuel_gauge_process(voltage, current, temp, delta, NULL);
-    tte = nrf_fuel_gauge_tte_get();
-    ttf = nrf_fuel_gauge_ttf_get();
-
-    LOG_DBG("V: %.3f, I: %.3f, T: %.2f, ", voltage, current, temp);
-    LOG_DBG("SoC: %.2f, TTE: %.0f, TTF: %.0f\n", soc, tte, ttf);
-    LOG_DBG("Status: %d, Error: %d, VBUS: %d mA\n", chg_status, error, vbus_ma);
-
-    sample->mV = voltage * 1000;
-    sample->percent = soc;
-    sample->avg_current = current;
-    sample->temperature = temp;
-    sample->tte = tte;
-    sample->ttf = ttf;
-    sample->status = chg_status;
-    sample->error = error;
-    sample->vbus_current_limit_ma = vbus_ma;
-    sample->is_charging = is_charging_from_status(chg_status);
-    sample->pmic_data_valid = true;
-
-    return ret;
-}
-
-int zsw_pmic_get_vbus_connected(void)
-{
-    return vbus_connected;
+    k_work_submit(&battery_work);
 }
 
 int zsw_pmic_power_down(void)
 {
-    if (vbus_connected) {
+    if (!device_is_ready(charger)) {
+        return -ENODEV;
+    }
+    /* Check again at the point of shutdown, even between scheduled samples. */
+    struct sensor_value value;
+    int ret = sensor_attr_get(charger, SENSOR_CHAN_NPM13XX_CHARGER_VBUS_STATUS,
+                              SENSOR_ATTR_NPM13XX_CHARGER_VBUS_PRESENT, &value);
+    if (ret < 0) {
+        return ret;
+    }
+    if (value.val1) {
         LOG_WRN("Can't enter power down/shipping mode while VBUS is connected");
         return -ENOTSUP;
     }
@@ -382,45 +371,26 @@ static int zsw_pmic_init(void)
     static struct gpio_callback event_cb;
 
     if (!device_is_ready(charger)) {
-        LOG_ERR("Charger device not ready.\n");
-        return 0;
+        LOG_ERR("Charger device not ready");
+        return -ENODEV;
     }
 
-    if (fuel_gauge_init(charger) < 0) {
-        LOG_ERR("Could not initialise fuel gauge.\n");
-        return 0;
-    }
-
-    LOG_DBG("PMIC device ok\n");
+    /* Publish the initial sample before enabling workqueue updates. Retry on the next tick on error. */
+    sample_battery(NULL);
 
     gpio_init_callback(&event_cb, event_callback,
-                       BIT(NPM13XX_EVENT_CHG_COMPLETED) | BIT(NPM13XX_EVENT_VBUS_DETECTED) | BIT(NPM13XX_EVENT_VBUS_REMOVED) | BIT(
-                           NPM13XX_EVENT_CHG_ERROR));
-
-    mfd_npm13xx_add_callback(pmic, &event_cb);
-
-    /* Initialise vbus detection status. */
-    struct sensor_value val;
-    int ret = sensor_attr_get(charger, SENSOR_CHAN_CURRENT, SENSOR_ATTR_UPPER_THRESH, &val);
-
+                       BIT(NPM13XX_EVENT_CHG_COMPLETED) | BIT(NPM13XX_EVENT_CHG_ERROR) |
+                       BIT(NPM13XX_EVENT_VBUS_DETECTED) | BIT(NPM13XX_EVENT_VBUS_REMOVED));
+    int ret = mfd_npm13xx_add_callback(pmic, &event_cb);
     if (ret < 0) {
-        return false;
+        LOG_WRN("Charger events unavailable: %d", ret);
     }
 
-    vbus_connected = (val.val1 != 0) || (val.val2 != 0);
-
-    zsw_periodic_chan_add_obs(&periodic_event_10s_chan, &zsw_pmic_slow_lis);
-
-    struct battery_sample_event evt;
-    ret = zsw_pmic_get_full_state(&evt);
-    if (ret == 0) {
-        zbus_chan_pub(&battery_sample_data_chan, &evt, K_MSEC(50));
-    } else {
-        LOG_ERR("Error: Could not publish inital battery data.\n");
+    ret = zsw_periodic_chan_add_obs(&periodic_event_10s_chan, &zsw_pmic_slow_lis);
+    if (ret < 0) {
+        LOG_ERR("Could not schedule battery updates: %d", ret);
+        return ret;
     }
-
-    check_battery_voltage_cutoff(evt.mV);
-
     return 0;
 }
 
