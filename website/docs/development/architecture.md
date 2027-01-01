@@ -234,6 +234,10 @@ ZSWatch supports two phone platforms through different BLE profiles:
 Incoming BLE data is parsed and published to `ble_comm_data_chan` with a **type field**. Consumers filter by type:
 
 - **Notification Manager** - handles notification types, stores up to 10
+- **Location Manager** - caches each valid phone GPS fix in RAM. Apps and watchfaces can call
+  `zsw_location_manager_get_last_known()` without requesting GPS. The manager saves the first fix
+  and updates `location/last` when either coordinate changes by at least 0.5 degrees from the
+  last saved fix. After a reboot, it returns the saved fix until a new one arrives.
 - **Music app** - handles music info/state types
 - **Watchface** - handles weather, time types, and custom background management
 - **File transfers** - MCUmgr/SMP protocol for firmware updates, file upload/download, and watchface backgrounds
