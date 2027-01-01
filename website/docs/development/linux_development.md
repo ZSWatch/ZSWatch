@@ -116,5 +116,7 @@ Builds with `boards/test_mode.conf` expose the Zephyr shell on a pseudo terminal
 | `event time <hour> <minute> [second]` | Inject a phone time sync, keeping today's date; seconds default to zero |
 | `battery` | Show the latest battery sample. On nPM1300 boards this includes the charger phase and error register. Estimates round up to whole minutes. A dash means no estimate is available. |
 | `event battery <percent> [mode]` | Inject a sample with `0` for discharging, `1` for charging or `done` for charge complete with USB connected. Try `event battery 90 1` for 30 minutes to full, then `event battery 87 done` to check that both estimates disappear. |
+| `event notification <sender> <body> [reply]` | Inject a phone notification, which shows the notification popup. `reply` marks it as one the phone accepts a reply to |
+| `popup <title> <body> [yesno]` | Show a popup. It closes after 10 s, or with `yesno` when answered |
 | `lv_timers` | Count LVGL timers and running animations, to check nothing keeps animating |
 | `lv_heap` | LVGL heap use and its peak since boot. Needs `CONFIG_SYS_HEAP_RUNTIME_STATS=y`; `kernel heap` shows the system heap the same way |

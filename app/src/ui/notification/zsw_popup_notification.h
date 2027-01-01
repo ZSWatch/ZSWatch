@@ -23,11 +23,9 @@ typedef void (*on_close_notif_cb_t)(uint32_t id);
 
 /** @brief  Show a notification, copied as the popup may wait behind another overlay.
  *  @param close_cb             Called when the user dismissed it
- *  @param close_after_seconds  Auto close time, 0 to stay until dismissed
+ *  @param close_after_seconds  Auto-close delay in seconds. Use 0 for list entries so Back keeps them.
 */
 void zsw_notification_popup_show(const zsw_not_mngr_notification_t *notification, on_close_notif_cb_t close_cb,
                                  uint32_t close_after_seconds);
-
-void zsw_notification_popup_remove(void);
 
 bool zsw_notification_popup_is_shown(void);
