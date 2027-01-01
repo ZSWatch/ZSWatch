@@ -58,6 +58,7 @@ typedef struct {
 static zsw_battery_sample_t samples[MAX_SAMPLES];
 static zsw_history_t battery_context;
 static uint64_t last_battery_sample_time = 0;
+static bool history_changed;
 
 static application_t app = {
     .name = "Battery",
@@ -68,10 +69,26 @@ static application_t app = {
     .category = ZSW_APP_CATEGORY_TOOLS,
 };
 
+static void battery_app_load_chart(void)
+{
+    uint32_t count = zsw_history_samples(&battery_context);
+    battery_ui_set_history_size(count);
+    for (uint32_t i = 0; i < count; i++) {
+        zsw_battery_sample_t point;
+        zsw_history_get(&battery_context, &point, i);
+        battery_ui_set_measurement(i, point.percent, decompress_voltage_from_byte(point.mv_with_decimals));
+    }
+    history_changed = false;
+}
+
 static void battery_app_update(const struct battery_sample_event *sample)
 {
     const char *status = "-";
     const char *error = "-";
+
+    if (history_changed) {
+        battery_app_load_chart();
+    }
 
 #if CONFIG_DT_HAS_NORDIC_NPM1300_ENABLED
     if (sample->pmic_data_valid) {
@@ -82,36 +99,20 @@ static void battery_app_update(const struct battery_sample_event *sample)
     battery_ui_update(sample, status, error);
 }
 
-static void battery_app_refresh(bool add_to_chart)
+static void battery_app_ui_available(void)
 {
     struct battery_sample_event sample;
 
     if (zbus_chan_read(&battery_sample_data_chan, &sample, K_MSEC(100)) == 0 && sample.mV > 0) {
         battery_app_update(&sample);
-        if (add_to_chart) {
-            battery_ui_add_measurement(sample.percent, sample.mV);
-        }
     }
-}
-
-static void battery_app_ui_available(void)
-{
-    battery_app_refresh(false);
 }
 
 static void battery_app_start(lv_obj_t *root, lv_group_t *group)
 {
-    zsw_battery_sample_t sample;
-
-    battery_ui_show(root, on_battery_hist_clear_cb, zsw_history_samples(&battery_context) + 1,
-                    IS_ENABLED(CONFIG_DT_HAS_NORDIC_NPM1300_ENABLED));
-
-    for (int i = 0; i < zsw_history_samples(&battery_context); i++) {
-        zsw_history_get(&battery_context, &sample, i);
-        battery_ui_add_measurement(sample.percent, decompress_voltage_from_byte(sample.mv_with_decimals));
-    }
-
-    battery_app_refresh(true);
+    battery_ui_show(root, on_battery_hist_clear_cb, IS_ENABLED(CONFIG_DT_HAS_NORDIC_NPM1300_ENABLED));
+    battery_app_load_chart();
+    battery_app_ui_available();
 }
 
 static void battery_app_stop(void)
@@ -134,9 +135,7 @@ static void zbus_battery_sample_data_callback(const struct zbus_channel *chan)
         }
 
         last_battery_sample_time = k_uptime_get();
-        if (app.current_state == ZSW_APP_STATE_UI_VISIBLE) {
-            battery_ui_add_measurement(event->percent, event->mV);
-        }
+        history_changed = true;
     }
     if (app.current_state == ZSW_APP_STATE_UI_VISIBLE) {
         battery_app_update(event);
@@ -146,6 +145,8 @@ static void zbus_battery_sample_data_callback(const struct zbus_channel *chan)
 static void on_battery_hist_clear_cb(void)
 {
     zsw_history_del(&battery_context);
+    battery_app_load_chart();
+    battery_app_ui_available();
     if (settings_delete(SETTING_BATTERY_HIST) != 0) {
         LOG_ERR("Error during settings_delete!");
     }
