@@ -512,12 +512,12 @@ static void general_work(struct k_work *item)
             break;
         }
         case UPDATE_SLOW_VALUES: {
-            float pressure = 0.0;
-            zsw_timeval_t time;
-            zsw_clock_get_time(&time);
-
-            zsw_pressure_sensor_get_pressure(&pressure);
-            watchfaces[watchface_settings.watchface_index]->set_watch_env_sensors((int)pressure);
+            const watchface_ui_api_t *face = watchfaces[watchface_settings.watchface_index];
+            if (face->set_watch_env_sensors) {
+                float pressure = 0.0;
+                zsw_pressure_sensor_get_pressure(&pressure);
+                face->set_watch_env_sensors((int)pressure);
+            }
 
             __ASSERT(0 <= k_work_schedule(&date_work.work, SLOW_UPDATE_INTERVAL), "FAIL date_work");
         }

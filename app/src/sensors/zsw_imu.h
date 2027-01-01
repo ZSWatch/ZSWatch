@@ -108,7 +108,12 @@ int zsw_imu_init(void);
  */
 int zsw_imu_request_step_snapshots(struct zsw_imu_step_snapshot_request *req, bool enable);
 
-/** @brief Fetch acceleration components in m/s^2. */
+/**
+ * @brief Fetch acceleration components in m/s^2.
+ *
+ * The axes are remapped for each board in devicetree. X points to the right of the display,
+ * Y up and Z out of the display. A watch resting face up reads about +1 g on Z.
+ */
 int zsw_imu_fetch_accel_f(float *x, float *y, float *z);
 
 /** @brief Fetch angular velocity components in rad/s. */
