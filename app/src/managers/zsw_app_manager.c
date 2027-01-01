@@ -44,14 +44,6 @@ static void zbus_activity_event_callback(const struct zbus_channel *chan);
 ZBUS_CHAN_DECLARE(activity_state_data_chan);
 ZBUS_LISTENER_DEFINE(app_manager_activity_state_event_lis, zbus_activity_event_callback);
 
-ZSW_LV_IMG_DECLARE(folder);
-ZSW_LV_IMG_DECLARE(tools);
-ZSW_LV_IMG_DECLARE(fitness);
-ZSW_LV_IMG_DECLARE(system);
-ZSW_LV_IMG_DECLARE(random_category_icon);
-ZSW_LV_IMG_DECLARE(sensors);
-ZSW_LV_IMG_DECLARE(games);
-
 static application_t *apps[MAX_APPS];
 static uint8_t num_apps;
 static uint8_t num_visible_apps;
@@ -64,52 +56,6 @@ static bool app_launch_only;
 static lv_timer_t *async_app_start_timer;
 static lv_timer_t *async_app_close_timer;
 static bool screen_is_on = true;
-
-// TODO: Add icons for app folders
-static const zsw_app_folder_info_t app_folders[ZSW_APP_CATEGORY_COUNT] = {
-    [ZSW_APP_CATEGORY_ROOT] = {
-        .name = "Root",
-        .icon = ZSW_LV_IMG_USE(folder),
-        .color = LV_COLOR_MAKE(0x9E, 0x9E, 0x9E),
-        .category = ZSW_APP_CATEGORY_ROOT
-    },
-    [ZSW_APP_CATEGORY_TOOLS] = {
-        .name = "Tools",
-        .icon = ZSW_LV_IMG_USE(tools),
-        .color = LV_COLOR_MAKE(0xFF, 0x98, 0x00),
-        .category = ZSW_APP_CATEGORY_TOOLS
-    },
-    [ZSW_APP_CATEGORY_FITNESS] = {
-        .name = "Fitness",
-        .icon = ZSW_LV_IMG_USE(fitness),
-        .color = LV_COLOR_MAKE(0x4C, 0xAF, 0x50),
-        .category = ZSW_APP_CATEGORY_FITNESS
-    },
-    [ZSW_APP_CATEGORY_SYSTEM] = {
-        .name = "System",
-        .icon = ZSW_LV_IMG_USE(system),
-        .color = LV_COLOR_MAKE(0xF4, 0x43, 0x36),
-        .category = ZSW_APP_CATEGORY_SYSTEM
-    },
-    [ZSW_APP_CATEGORY_RANDOM] = {
-        .name = "Random",
-        .icon = ZSW_LV_IMG_USE(random_category_icon),
-        .color = LV_COLOR_MAKE(0xE9, 0x1E, 0x63),
-        .category = ZSW_APP_CATEGORY_RANDOM
-    },
-    [ZSW_APP_CATEGORY_SENSORS] = {
-        .name = "Sensors",
-        .icon = ZSW_LV_IMG_USE(sensors),
-        .color = LV_COLOR_MAKE(0x00, 0xBC, 0xD4),
-        .category = ZSW_APP_CATEGORY_SENSORS
-    },
-    [ZSW_APP_CATEGORY_GAMES] = {
-        .name = "Games",
-        .icon = ZSW_LV_IMG_USE(games),
-        .color = LV_COLOR_MAKE(0x21, 0x96, 0xF3),
-        .category = ZSW_APP_CATEGORY_GAMES
-    },
-};
 
 static void delete_root_object(void)
 {
@@ -237,7 +183,7 @@ static void zbus_activity_event_callback(const struct zbus_channel *chan)
 static void draw_app_and_folder_view(void)
 {
     /* Use new circular app picker UI */
-    app_picker_root = app_picker_ui_create(root_obj, group_obj, on_app_selected, app_folders);
+    app_picker_root = app_picker_ui_create(root_obj, group_obj, on_app_selected);
 
     LOG_DBG("Created circular app picker UI");
 }

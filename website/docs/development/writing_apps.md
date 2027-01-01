@@ -69,13 +69,13 @@ static bool my_app_back(void);
 static void my_app_ui_unavailable(void);
 static void my_app_ui_available(void);
 
-ZSW_LV_IMG_DECLARE(my_app_icon);
+ZSW_LV_IMG_DECLARE(app_icon_my_app);
 
 static lv_obj_t *root_page = NULL;
 
 static application_t app = {
     .name = "My App",
-    .icon = ZSW_LV_IMG_USE(my_app_icon),
+    .icon = ZSW_LV_IMG_USE(app_icon_my_app),
     .start_func = my_app_start,
     .stop_func = my_app_stop,
     .back_func = my_app_back,                     // Optional
@@ -185,17 +185,7 @@ The `CONFIG_APPLICATIONS_USE_MY_APP` guard lets users enable/disable your app vi
 
 ### 5. Provide an Icon
 
-Place an icon image for your app. The build system handles icon storage (internal or external flash). In your code, declare and use the icon with:
-
-For details on adding or updating icons, see [Image Resources](./image_resources.md).
-
-```c
-ZSW_LV_IMG_DECLARE(my_app_icon);       // File scope declaration
-
-.icon = ZSW_LV_IMG_USE(my_app_icon),   // In the application_t struct
-```
-
-These macros abstract away whether the image is stored in internal or external flash.
+Follow [App and Folder Icons](./image_resources.md#app-and-folder-icons) to generate `app_icon_my_app.bin` for the example above. Use the filename without `.bin` in `ZSW_LV_IMG_USE(app_icon_my_app)`.
 
 ## The `application_t` Struct
 
