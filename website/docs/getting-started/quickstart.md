@@ -224,10 +224,10 @@ Your watch should now be running the latest firmware with all icons and images v
 The watch can be navigated using:
 
 - **Four hardware buttons**:
-  - **Top-right button**: Open the app picker / scroll up
-  - **Top-left button**: Toggle flashlight / scroll down
-  - **Bottom-left button**: Music control / select/confirm
-  - **Bottom-right button**: Go back / exit app
+  - The **top-right button** opens the app picker or selects the focused item. On watches with voice memos enabled, hold it for one second to record a memo and press again to stop.
+  - The **top-left button** moves to the previous item.
+  - The **bottom-left button** moves to the next item.
+  - The **bottom-right button** goes back or exits the app.
   
 - **Touchscreen**: Tap to interact, swipe to navigate between apps and watchfaces
 

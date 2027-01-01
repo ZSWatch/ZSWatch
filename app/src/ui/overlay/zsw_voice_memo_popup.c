@@ -15,6 +15,10 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 700
+#endif
+
 #include <zephyr/kernel.h>
 #include <zephyr/zbus/zbus.h>
 #include <zephyr/logging/log.h>
@@ -29,6 +33,8 @@
 #include "ble/gadgetbridge/ble_gadgetbridge.h"
 #include "ui/zsw_ui.h"
 #include "ui/zsw_overlay_manager.h"
+#include "ui/zsw_ui_theme.h"
+#include "ui/zsw_ui_widgets.h"
 
 LOG_MODULE_REGISTER(zsw_voice_memo_popup, LOG_LEVEL_INF);
 
@@ -98,7 +104,6 @@ static void popup_show(lv_obj_t *parent, lv_group_t *group)
     lv_obj_set_style_pad_all(popup_container, 0, 0);
     lv_obj_center(popup_container);
 
-    /* Determine action type label and icon */
     const char *type_icon = LV_SYMBOL_OK;
     const char *type_label = "Saved";
     lv_color_t type_color = lv_color_make(0x4c, 0xaf, 0x50); /* green */
@@ -117,31 +122,17 @@ static void popup_show(lv_obj_t *parent, lv_group_t *group)
         type_color = lv_color_make(0xab, 0x47, 0xbc); /* purple */
     }
 
-    /* Type icon */
-    lv_obj_t *icon = lv_label_create(popup_container);
-    lv_label_set_text(icon, type_icon);
-    lv_obj_set_style_text_font(icon, &lv_font_montserrat_28, 0);
-    lv_obj_set_style_text_color(icon, type_color, 0);
+    lv_obj_t *icon = zsw_ui_label_create(popup_container, type_icon, ZSW_FONT_HEADLINE, type_color);
     lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, 30);
 
-    /* Type label (e.g. "Calendar Event") */
-    lv_obj_t *header = lv_label_create(popup_container);
-    lv_label_set_text(header, type_label);
-    lv_obj_set_style_text_font(header, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(header, type_color, 0);
+    lv_obj_t *header = zsw_ui_label_create(popup_container, type_label, ZSW_FONT_BODY, type_color);
     lv_obj_align(header, LV_ALIGN_TOP_MID, 0, 65);
 
-    /* Title — the main action text, large and white */
-    lv_obj_t *title_lbl = lv_label_create(popup_container);
-    lv_label_set_text(title_lbl, pending_title);
-    lv_obj_set_style_text_font(title_lbl, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(title_lbl, lv_color_white(), 0);
-    lv_obj_set_style_text_align(title_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_t *title_lbl = zsw_ui_label_create(popup_container, pending_title, ZSW_FONT_TEXT, ZSW_COLOR_TEXT);
     lv_obj_set_width(title_lbl, DISP_WIDTH - 50);
     lv_label_set_long_mode(title_lbl, LV_LABEL_LONG_WRAP);
     lv_obj_align(title_lbl, LV_ALIGN_TOP_MID, 0, 90);
 
-    /* Datetime line — if available, show below title */
     if (pending_datetime[0] != '\0') {
         char time_buf[64];
         struct tm t = {0};
@@ -152,16 +143,11 @@ static void popup_show(lv_obj_t *parent, lv_group_t *group)
             time_buf[sizeof(time_buf) - 1] = '\0';
         }
 
-        lv_obj_t *dt_lbl = lv_label_create(popup_container);
-        lv_label_set_text(dt_lbl, time_buf);
-        lv_obj_set_style_text_font(dt_lbl, &lv_font_montserrat_16, 0);
-        lv_obj_set_style_text_color(dt_lbl, lv_color_make(0xbb, 0xbb, 0xbb), 0);
-        lv_obj_set_style_text_align(dt_lbl, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_t *dt_lbl = zsw_ui_label_create(popup_container, time_buf, ZSW_FONT_BODY, ZSW_COLOR_TEXT_DIM);
         lv_obj_set_width(dt_lbl, DISP_WIDTH - 40);
         lv_obj_align(dt_lbl, LV_ALIGN_CENTER, 0, 20);
     }
 
-    /* Undo button */
     lv_obj_t *undo_btn = lv_btn_create(popup_container);
     lv_obj_set_size(undo_btn, 120, 44);
     lv_obj_set_style_bg_color(undo_btn, zsw_color_red(), 0);
@@ -172,10 +158,7 @@ static void popup_show(lv_obj_t *parent, lv_group_t *group)
     lv_group_add_obj(group, undo_btn);
     lv_group_focus_obj(undo_btn);
 
-    lv_obj_t *undo_label = lv_label_create(undo_btn);
-    lv_label_set_text(undo_label, "Undo");
-    lv_obj_set_style_text_font(undo_label, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(undo_label, lv_color_white(), 0);
+    lv_obj_t *undo_label = zsw_ui_label_create(undo_btn, "Undo", ZSW_FONT_BODY, ZSW_COLOR_TEXT);
     lv_obj_center(undo_label);
 }
 

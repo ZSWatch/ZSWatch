@@ -18,6 +18,13 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
-void zsw_recording_overlay_show(void);
-void zsw_recording_overlay_hide(void);
+/**
+ * @brief Handle the top-right button for quick voice memos.
+ *
+ * A long press toggles a quick memo. A short press closes its recording overlay.
+ *
+ * @return true if the shortcut consumed the key and the UI should ignore it.
+ */
+bool zsw_recording_overlay_handle_key(uint16_t code);

@@ -15,13 +15,16 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <errno.h>
 #include <lvgl.h>
+#include <zephyr/input/input.h>
 #include <zephyr/logging/log.h>
 
 #include "zsw_recording_overlay.h"
 #include "managers/zsw_recording_manager.h"
 #include "ui/zsw_ui.h"
 #include "ui/zsw_overlay_manager.h"
+#include "ui/zsw_ui_theme.h"
 
 LOG_MODULE_REGISTER(zsw_recording_overlay, LOG_LEVEL_INF);
 
@@ -32,8 +35,8 @@ static lv_obj_t *overlay_container;
 static lv_obj_t *red_dot;
 static lv_obj_t *time_label;
 static lv_obj_t *level_bar;
-static lv_obj_t *stop_btn;
 static lv_timer_t *update_timer;
+static uint32_t recording_start_ms;
 static bool dot_visible;
 static uint32_t blink_counter;
 
@@ -51,15 +54,20 @@ static zsw_overlay_t overlay = {
 static void stop_btn_cb(lv_event_t *e)
 {
     LV_UNUSED(e);
-    zsw_recording_overlay_hide();
+    zsw_overlay_close(&overlay);
+}
+
+static bool owns_recording(void)
+{
+    return zsw_recording_manager_is_recording() && recording_start_ms == zsw_recording_manager_get_start_time_ms();
 }
 
 static void overlay_timer_cb(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
 
-    if (!zsw_recording_manager_is_recording()) {
-        zsw_recording_overlay_hide();
+    if (!owns_recording()) {
+        zsw_overlay_close(&overlay);
         return;
     }
 
@@ -80,17 +88,34 @@ static void overlay_timer_cb(lv_timer_t *timer)
     lv_bar_set_value(level_bar, level, LV_ANIM_ON);
 }
 
-void zsw_recording_overlay_show(void)
+bool zsw_recording_overlay_handle_key(uint16_t code)
 {
-    if (overlay_container) {
-        return;
+    if (code != INPUT_KEY_1 && code != INPUT_KEY_F1) {
+        return false;
     }
-    zsw_overlay_show(&overlay);
+    if (zsw_overlay_is_shown(&overlay)) {
+        // Auto-stop can run while the display sleeps and the overlay timer is paused.
+        bool was_recording = zsw_recording_manager_is_recording();
+        zsw_overlay_close(&overlay);
+        if (was_recording || code == INPUT_KEY_1) {
+            return true;
+        }
+    } else if (code == INPUT_KEY_1) {
+        return false;
+    }
+
+    int ret = zsw_recording_manager_start();
+    if (ret == 0) {
+        recording_start_ms = zsw_recording_manager_get_start_time_ms();
+        zsw_overlay_show(&overlay);
+    } else if (ret != -EALREADY) {
+        LOG_WRN("Quick record failed: %d", ret);
+    }
+    return true;
 }
 
 static void overlay_show(lv_obj_t *parent, lv_group_t *group)
 {
-    /* Full-screen container on lv_layer_top — blocks all input to underlying UI */
     overlay_container = lv_obj_create(parent);
     lv_obj_set_size(overlay_container, DISP_SIZE, DISP_SIZE);
     lv_obj_center(overlay_container);
@@ -99,34 +124,33 @@ static void overlay_show(lv_obj_t *parent, lv_group_t *group)
     lv_obj_set_style_border_width(overlay_container, 0, 0);
     lv_obj_set_style_radius(overlay_container, 0, 0);
     lv_obj_set_style_pad_all(overlay_container, 0, 0);
+    lv_obj_remove_flag(overlay_container, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* Pulsing red dot */
     red_dot = lv_obj_create(overlay_container);
     lv_obj_set_size(red_dot, 18, 18);
     lv_obj_set_style_radius(red_dot, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(red_dot, zsw_color_red(), 0);
     lv_obj_set_style_bg_opa(red_dot, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(red_dot, 0, 0);
+    lv_obj_set_style_pad_all(red_dot, 0, 0);
+    lv_obj_remove_flag(red_dot, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_align(red_dot, LV_ALIGN_TOP_MID, 0, 50);
 
     dot_visible = true;
     blink_counter = 0;
 
-    /* "Recording" label */
     lv_obj_t *rec_label = lv_label_create(overlay_container);
     lv_label_set_text(rec_label, "Recording");
-    lv_obj_set_style_text_font(rec_label, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(rec_label, ZSW_FONT_BODY, 0);
     lv_obj_set_style_text_color(rec_label, zsw_color_red(), 0);
     lv_obj_align(rec_label, LV_ALIGN_TOP_MID, 0, 75);
 
-    /* Elapsed time */
     time_label = lv_label_create(overlay_container);
     lv_label_set_text(time_label, "00:00");
-    lv_obj_set_style_text_font(time_label, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_font(time_label, ZSW_FONT_HEADLINE, 0);
     lv_obj_set_style_text_color(time_label, lv_color_white(), 0);
     lv_obj_align(time_label, LV_ALIGN_CENTER, 0, -10);
 
-    /* Audio level bar */
     level_bar = lv_bar_create(overlay_container);
     lv_obj_set_size(level_bar, 120, 8);
     lv_bar_set_range(level_bar, 0, 100);
@@ -137,8 +161,7 @@ static void overlay_show(lv_obj_t *parent, lv_group_t *group)
     lv_obj_set_style_radius(level_bar, 4, LV_PART_INDICATOR);
     lv_obj_align(level_bar, LV_ALIGN_CENTER, 0, 20);
 
-    /* Stop button */
-    stop_btn = lv_btn_create(overlay_container);
+    lv_obj_t *stop_btn = lv_btn_create(overlay_container);
     lv_obj_set_size(stop_btn, 120, 44);
     lv_obj_set_style_bg_color(stop_btn, zsw_color_red(), 0);
     lv_obj_set_style_radius(stop_btn, 22, 0);
@@ -147,28 +170,21 @@ static void overlay_show(lv_obj_t *parent, lv_group_t *group)
 
     lv_obj_t *stop_label = lv_label_create(stop_btn);
     lv_label_set_text(stop_label, LV_SYMBOL_STOP " Stop");
-    lv_obj_set_style_text_font(stop_label, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(stop_label, ZSW_FONT_BODY, 0);
     lv_obj_set_style_text_color(stop_label, lv_color_white(), 0);
     lv_obj_center(stop_label);
 
     lv_group_add_obj(group, stop_btn);
     lv_group_focus_obj(stop_btn);
 
-    /* Periodic update timer */
     update_timer = lv_timer_create(overlay_timer_cb, OVERLAY_UPDATE_MS, NULL);
 
     LOG_INF("Recording overlay shown");
 }
 
-void zsw_recording_overlay_hide(void)
-{
-    zsw_overlay_close(&overlay);
-}
-
 static void overlay_close(void)
 {
-    /* Closing the overlay, e.g. with back, ends the recording. */
-    if (zsw_recording_manager_is_recording()) {
+    if (owns_recording()) {
         zsw_recording_manager_stop();
     }
 
@@ -183,7 +199,6 @@ static void overlay_close(void)
         red_dot = NULL;
         time_label = NULL;
         level_bar = NULL;
-        stop_btn = NULL;
     }
 
     LOG_INF("Recording overlay hidden");

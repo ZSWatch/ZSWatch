@@ -43,6 +43,7 @@
 #include "zsw_ui_controller.h"
 #include "ui/zsw_ui.h"
 #include "ui/zsw_overlay_manager.h"
+#include "ui/overlay/zsw_recording_overlay.h"
 #include "ui/onboarding/zsw_onboarding_ui.h"
 #include "lvgl_editor.h"
 
@@ -60,6 +61,14 @@ static struct input_worker_item_t {
 } input_worker_item = {
     .work = Z_WORK_INITIALIZER(run_input_work),
 };
+
+#ifdef CONFIG_APPLICATIONS_USE_VOICE_MEMO
+// Another input can arrive before the queued long press runs.
+static struct input_worker_item_t quick_record_input = {
+    .work = Z_WORK_INITIALIZER(run_input_work),
+    .event = {.type = INPUT_EV_KEY, .code = INPUT_KEY_F1, .value = 1},
+};
+#endif
 
 static struct input_event last_input_event;
 
@@ -110,8 +119,13 @@ static void run_input_work(struct k_work *item)
 
     LOG_DBG("Input worker code: %u", container->event.code);
 
-    // Don't process the press if it caused wakeup.
-    if (zsw_power_manager_reset_idle_timout()) {
+    bool woke_display = zsw_power_manager_reset_idle_timout();
+#ifdef CONFIG_APPLICATIONS_USE_VOICE_MEMO
+    if (container->event.type == INPUT_EV_KEY && zsw_recording_overlay_handle_key(container->event.code)) {
+        return;
+    }
+#endif
+    if (woke_display) {
         return;
     }
 
@@ -270,10 +284,7 @@ static void on_root_screen_gesture(lv_event_t *e)
 
 static void on_input_subsys_callback(struct input_event *evt, void *user_data)
 {
-    /* INPUT_CALLBACK_DEFINE is registered at boot, even though its declaration
-     * appears inside init(). Touch hardware can publish before the power/UI
-     * managers are ready. Do not call them or queue input until init completes.
-     */
+    // Touch events can arrive before the UI and power managers are ready.
     if (!atomic_get(&input_ready)) {
         return;
     }
@@ -281,16 +292,18 @@ static void on_input_subsys_callback(struct input_event *evt, void *user_data)
 
     LOG_DBG("Input event received: type=%u, code=%u, value=%d", evt->type, evt->code, evt->value);
 
-    // The following events are ignored (will block a wakeup of the display):
-    //  - Generic touch events (INPUT_BTN_TOUCH, INPUT_ABS_X, INPUT_ABS_Y)
-    //  - Raw button codes before longpress processing (INPUT_KEY_KP0, INPUT_KEY_KP1)
-    //  - Quick-record long-press code (INPUT_KEY_F1) — handled by zsw_quick_record
-    if ((evt->code == INPUT_ABS_X) || (evt->code == INPUT_ABS_Y) || (evt->code == INPUT_BTN_TOUCH) ||
-        (evt->code == INPUT_KEY_KP0) || (evt->code == INPUT_KEY_KP1) ||
+    // Long presses fire immediately. Other buttons act on release.
+    if (evt->type == INPUT_EV_KEY && evt->code == INPUT_KEY_F1) {
 #ifdef CONFIG_APPLICATIONS_USE_VOICE_MEMO
-        (evt->code == INPUT_KEY_F1) ||
+        if (evt->value == 1) {
+            k_work_submit(&quick_record_input.work);
+        }
 #endif
-        ((evt->code != INPUT_EV_DEVICE) && (evt->value == 1))) {
+        return;
+    }
+    if (evt->code == INPUT_ABS_X || evt->code == INPUT_ABS_Y || evt->code == INPUT_BTN_TOUCH ||
+        evt->code == INPUT_KEY_KP0 || evt->code == INPUT_KEY_KP1 ||
+        (evt->code != INPUT_EV_DEVICE && evt->value == 1)) {
         return;
     }
 

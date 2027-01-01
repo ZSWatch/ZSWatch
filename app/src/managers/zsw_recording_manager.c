@@ -426,6 +426,11 @@ uint8_t zsw_recording_manager_get_audio_level(void)
     return (uint8_t)peak_level;
 }
 
+uint32_t zsw_recording_manager_get_start_time_ms(void)
+{
+    return recording_start_time;
+}
+
 uint32_t zsw_recording_manager_get_elapsed_ms(void)
 {
     if (!is_recording) {
