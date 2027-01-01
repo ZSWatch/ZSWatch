@@ -22,11 +22,13 @@
 #include <lvgl.h>
 #include "events/battery_event.h"
 
+#define BATTERY_UI_MAX_RAILS                    4
 #define BATTERY_APP_SAMPLE_INTERVAL_MIN         15
 
 typedef void(*on_clear_history)(void);
+typedef void(*on_show_rails)(void);
 
-void battery_ui_show(lv_obj_t *root, on_clear_history clear_hist_cb, bool include_pmic_ui);
+void battery_ui_show(lv_obj_t *root, on_clear_history clear_hist_cb, on_show_rails show_rails_cb);
 
 void battery_ui_remove(void);
 
@@ -35,3 +37,5 @@ void battery_ui_set_history_size(uint32_t count);
 void battery_ui_set_measurement(uint32_t index, int percent, int voltage);
 
 void battery_ui_update(const struct battery_sample_event *sample, const char *status_text, const char *error_text);
+
+void battery_ui_set_rail(int index, const char *name, int millivolt, bool enabled);

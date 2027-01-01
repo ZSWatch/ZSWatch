@@ -316,31 +316,43 @@ static lv_settings_item_t controls_page_items[] = {
 static lv_settings_page_t settings_menu[] = {
     {
         .name = "Display",
+        .icon = LV_SYMBOL_EYE_OPEN,
+        .color = 0x2AA7E8,
         .num_items = ARRAY_SIZE(display_page_items),
         .items = display_page_items
     },
     {
         .name = "Bluetooth",
+        .icon = LV_SYMBOL_BLUETOOTH,
+        .color = 0x3B82F6,
         .num_items = ARRAY_SIZE(bluetooth_page_items),
         .items = bluetooth_page_items
     },
     {
         .name = "Watchface",
+        .icon = LV_SYMBOL_IMAGE,
+        .color = 0xA855F7,
         .num_items = ARRAY_SIZE(ui_page_items),
         .items = ui_page_items
     },
     {
         .name = "General",
+        .icon = LV_SYMBOL_SETTINGS,
+        .color = 0x6E7A8F,
         .num_items = ARRAY_SIZE(general_page_items),
         .items = general_page_items
     },
     {
         .name = "Controls",
+        .icon = LV_SYMBOL_SHUFFLE,
+        .color = 0xFF9500,
         .num_items = ARRAY_SIZE(controls_page_items),
         .items = controls_page_items
     },
     {
         .name = "Developer",
+        .icon = LV_SYMBOL_USB,
+        .color = 0x22C55E,
         .num_items = ARRAY_SIZE(developer_page_items),
         .items = developer_page_items
     },

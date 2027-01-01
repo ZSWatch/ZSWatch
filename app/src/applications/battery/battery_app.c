@@ -20,6 +20,7 @@
 #include <zephyr/init.h>
 #include <zephyr/zbus/zbus.h>
 #include <zephyr/settings/settings.h>
+#include <zephyr/drivers/regulator.h>
 
 #include "history/zsw_history.h"
 #include "events/battery_event.h"
@@ -54,6 +55,31 @@ typedef struct {
     uint8_t mv_with_decimals;
     uint8_t percent;
 } zsw_battery_sample_t;
+
+#if CONFIG_DT_HAS_NORDIC_NPM1300_ENABLED
+#define POWER_RAIL(node) { .name = DT_NODE_FULL_NAME(node), .dev = DEVICE_DT_GET(node) },
+
+static const struct {
+    const char *name;
+    const struct device *dev;
+} power_rails[] = {
+    DT_FOREACH_CHILD_STATUS_OKAY(DT_NODELABEL(npm1300_regulators), POWER_RAIL)
+};
+
+static void update_power_rails(void)
+{
+    for (int i = 0; i < ARRAY_SIZE(power_rails) && i < BATTERY_UI_MAX_RAILS; i++) {
+        const struct device *dev = power_rails[i].dev;
+        int32_t microvolt = 0;
+        bool enabled = device_is_ready(dev) && regulator_is_enabled(dev);
+
+        if (enabled && regulator_get_voltage(dev, &microvolt) != 0) {
+            microvolt = 0;
+        }
+        battery_ui_set_rail(i, power_rails[i].name, microvolt / 1000, enabled);
+    }
+}
+#endif
 
 static zsw_battery_sample_t samples[MAX_SAMPLES];
 static zsw_history_t battery_context;
@@ -110,7 +136,11 @@ static void battery_app_ui_available(void)
 
 static void battery_app_start(lv_obj_t *root, lv_group_t *group)
 {
-    battery_ui_show(root, on_battery_hist_clear_cb, IS_ENABLED(CONFIG_DT_HAS_NORDIC_NPM1300_ENABLED));
+#if CONFIG_DT_HAS_NORDIC_NPM1300_ENABLED
+    battery_ui_show(root, on_battery_hist_clear_cb, update_power_rails);
+#else
+    battery_ui_show(root, on_battery_hist_clear_cb, NULL);
+#endif
     battery_app_load_chart();
     battery_app_ui_available();
 }
