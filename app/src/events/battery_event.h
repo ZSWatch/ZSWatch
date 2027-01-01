@@ -34,6 +34,7 @@ struct battery_sample_event {
     bool pmic_data_valid;
     bool vbus_connected;
     bool temperature_is_die;
+    bool vbus_current_limited;
 };
 
 /** Minutes to full while charging or to empty on battery, rounded up. -1 if unknown. */

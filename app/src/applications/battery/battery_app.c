@@ -75,7 +75,7 @@ static void battery_app_update(const struct battery_sample_event *sample)
 
 #if CONFIG_DT_HAS_NORDIC_NPM1300_ENABLED
     if (sample->pmic_data_valid) {
-        status = zsw_pmic_charger_status_str(sample->vbus_connected ? sample->status : 0);
+        status = zsw_pmic_charger_status_str(sample);
         error = zsw_pmic_charger_error_str(sample->error);
     }
 #endif

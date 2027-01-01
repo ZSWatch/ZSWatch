@@ -66,20 +66,30 @@ python -m bench.ble --device bench-zswatch shell battery
 ```
 
 The command reads the last published sample. Allow at least 10 seconds between
-samples. Record the time, voltage, level, current, VBUS, charging state and
-both estimates. The PMIC temperature is the chip temperature on boards without
-a battery thermistor.
+samples. Record the timestamp, voltage, level, current, temperature, VBUS,
+charging flag, charger status, error register and both estimates. The PMIC
+temperature is the chip temperature on boards without a battery thermistor.
+On a WatchDK with a separate FTDI adapter you can also capture timestamped
+UART logs. The adapter only receives logs. To diagnose a missing estimate,
+temporarily log the gauge inputs, the return codes of initialization and
+external state updates, and the raw TTF and TTE in seconds in the PMIC worker.
+Use the existing measurements so the log does not change the sample rate.
 
 | Condition | Expected result |
 |---|---|
 | Running on battery | VBUS disconnected. Current is negative during discharge. Only time to empty can appear. |
 | Charging at constant current and then constant voltage | VBUS connected. Current is positive during charge. Only time to full can appear. |
 | Charge complete, cable attached | VBUS connected, charging off, both estimates show a dash. |
-| Cable removed | The charging indicator and time to full disappear. Time to empty may take several samples to return. |
+| Cable removed | The charging indicator and time to full disappear. The first minute on battery and isolated TTE readings between invalid samples should show no estimate. |
 
 Check startup both on battery and with the cable attached. Compare the Battery
 app, watchface dropdown and battery tile against the same shell sample, including
 after waking the display. Voltage and level should refresh on new samples while
 the chart records history every 15 minutes. A missing estimate should never
 appear as zero minutes. Compare the predicted completion time with the actual
-transition to `Done`. Repeat with the new cell profile under comparable conditions.
+transition to `Done`. Use the charger status to identify completion even if
+the gauge reports less than 100%. For a profile comparison, repeat with the
+same board, cell, charge settings, initial voltage, temperature and load.
+Keep the debugger, display and BLE activity comparable. Compare time to empty
+against elapsed time to the normal cutoff. Do not mix the results of different
+cells when assessing the effect of a model change.

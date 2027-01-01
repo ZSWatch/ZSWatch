@@ -22,6 +22,7 @@
 #include "zsw_clock.h"
 #include <zsw_coredump.h>
 #include <zsw_cpu_freq.h>
+#include "fuel_gauge/zsw_pmic.h"
 #include "managers/zsw_power_manager.h"
 #include "managers/zsw_app_manager.h"
 #include "drivers/zsw_vibration_motor.h"
@@ -108,6 +109,10 @@ static int cmd_battery(const struct shell *sh, size_t argc, char **argv)
     shell_print(sh, "  %s %.1f C", sample.temperature_is_die ? "PMIC temp:  " : "Temperature:", sample.temperature);
     shell_print(sh, "  Current:     %.2f mA", sample.avg_current * 1000);
     shell_print(sh, "  Charging:    %s", sample.is_charging ? "Yes" : "No");
+#ifdef CONFIG_DT_HAS_NORDIC_NPM1300_ENABLED
+    shell_print(sh, "  Status:      %s", zsw_pmic_charger_status_str(&sample));
+    shell_print(sh, "  Error:       0x%02x", sample.error);
+#endif
     shell_print(sh, "  Time to empty: %s", sample.is_charging ? "-" : duration);
     shell_print(sh, "  Time to full:  %s", sample.is_charging ? duration : "-");
     shell_print(sh, "  VBUS:        %s", sample.vbus_connected ? "Connected" : "Disconnected");
@@ -775,8 +780,10 @@ SHELL_CMD_ARG_REGISTER(touchup,   NULL, "Release touch: touchup",               
 
 static int cmd_event_battery(const struct shell *sh, size_t argc, char **argv)
 {
-    if (argc < 2 || (argc > 2 && strcmp(argv[2], "0") != 0 && strcmp(argv[2], "1") != 0)) {
-        shell_error(sh, "Usage: event battery <percent> [charging:0|1]");
+    bool charging = argc > 2 && strcmp(argv[2], "1") == 0;
+    bool done = argc > 2 && strcmp(argv[2], "done") == 0;
+    if (argc < 2 || (argc > 2 && !charging && !done && strcmp(argv[2], "0") != 0)) {
+        shell_error(sh, "Usage: event battery <percent> [0|1|done]");
         return -EINVAL;
     }
 
@@ -787,19 +794,18 @@ static int cmd_event_battery(const struct shell *sh, size_t argc, char **argv)
         return -EINVAL;
     }
     int percent = (int)val;
-    bool charging = (argc > 2 && strcmp(argv[2], "1") == 0);
 
     struct battery_sample_event evt = {
         .mV = 3700 + (percent * 5),
         .percent = percent,
         .temperature = 25.0f,
-        .avg_current = charging ? 0.1f : -0.01f,
-        .tte = charging ? 0 : percent * 6 * 60,
+        .avg_current = done ? 0.0f : (charging ? 0.1f : -0.01f),
+        .tte = charging || done ? 0 : percent * 6 * 60,
         .ttf = charging ? (100 - percent) * 3 * 60 : 0,
-        .status = charging ? BIT(3) : 0, /* nPM1300 constant current */
+        .status = done ? BIT(1) : (charging ? BIT(3) : 0), /* nPM1300 complete or constant current */
         .is_charging = charging,
         .pmic_data_valid = true,
-        .vbus_connected = charging,
+        .vbus_connected = charging || done,
     };
 
     int ret = zbus_chan_pub(&battery_sample_data_chan, &evt, K_MSEC(100));
@@ -1010,7 +1016,7 @@ static int cmd_event_time(const struct shell *sh, size_t argc, char **argv)
 }
 
 SHELL_STATIC_SUBCMD_SET_CREATE(sub_event,
-                               SHELL_CMD_ARG(battery,  NULL, "Inject battery event: event battery <percent> [charging:0|1]",
+                               SHELL_CMD_ARG(battery,  NULL, "Inject battery event: event battery <percent> [0|1|done]",
                                              cmd_event_battery, 2, 1),
                                SHELL_CMD_ARG(pressure, NULL, "Inject pressure event: event pressure <hPa> [temp_C]",
                                              cmd_event_pressure, 2, 1),
