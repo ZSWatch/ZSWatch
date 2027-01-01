@@ -36,18 +36,40 @@
 /** @brief Notification sources definitions.
 */
 typedef enum {
-    NOTIFICATION_SRC_FB_MESSENGER,                              /**< */
-    NOTIFICATION_SRC_COMMON_MESSENGER,                          /**< */
-    NOTIFICATION_SRC_WHATSAPP,                                  /**< */
-    NOTIFICATION_SRC_COMMON_MAIL,                               /**< */
-    NOTIFICATION_SRC_GMAIL,                                     /**< */
-    NOTIFICATION_SRC_YOUTUBE,                                   /**< */
-    NOTIFICATION_SRC_HOME_ASSISTANT,                            /**< */
-    NOTIFICATION_SRC_DISCORD,                                   /**< */
-    NOTIFICATION_SRC_LINKEDIN,                                  /**< */
-    NOTIFICATION_SRC_REDDIT,                                    /**< */
-    NOTIFICATION_SRC_CALENDAR,                                  /**< */
-    NOTIFICATION_SRC_NONE                                       /**< */
+    NOTIFICATION_SRC_FB_MESSENGER,
+    NOTIFICATION_SRC_COMMON_MESSENGER,
+    NOTIFICATION_SRC_WHATSAPP,
+    NOTIFICATION_SRC_COMMON_MAIL,
+    NOTIFICATION_SRC_GMAIL,
+    NOTIFICATION_SRC_YOUTUBE,
+    NOTIFICATION_SRC_HOME_ASSISTANT,
+    NOTIFICATION_SRC_DISCORD,
+    NOTIFICATION_SRC_LINKEDIN,
+    NOTIFICATION_SRC_REDDIT,
+    NOTIFICATION_SRC_CALENDAR,
+    NOTIFICATION_SRC_GOOGLE,
+    NOTIFICATION_SRC_SPOTIFY,
+    NOTIFICATION_SRC_CHATGPT,
+    NOTIFICATION_SRC_NTFY,
+    NOTIFICATION_SRC_PLAY_STORE,
+    NOTIFICATION_SRC_CHROME,
+    NOTIFICATION_SRC_PHOTOS,
+    NOTIFICATION_SRC_OUTLOOK,
+    NOTIFICATION_SRC_TEAMS,
+    NOTIFICATION_SRC_GOOGLE_NEWS,
+    NOTIFICATION_SRC_EBAY,
+    NOTIFICATION_SRC_BAMBU_HANDY,
+    NOTIFICATION_SRC_NETFLIX,
+    NOTIFICATION_SRC_INFOMENTOR,
+    NOTIFICATION_SRC_SONOS,
+    NOTIFICATION_SRC_FACEBOOK,
+    NOTIFICATION_SRC_TRADERA,
+    NOTIFICATION_SRC_PS_APP,
+    NOTIFICATION_SRC_CLAUDE,
+    NOTIFICATION_SRC_WALLET,
+    NOTIFICATION_SRC_BLOCKET,
+    NOTIFICATION_SRC_FIT,
+    NOTIFICATION_SRC_NONE
 } zsw_notification_src_t;
 
 /** @brief Notification object definition.

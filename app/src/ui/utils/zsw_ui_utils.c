@@ -52,17 +52,37 @@ LV_IMG_DECLARE(partly_cloudy);
 LV_IMG_DECLARE(cloudy);
 LV_IMG_DECLARE(unknown);
 
-ZSW_LV_IMG_DECLARE(ui_img_call_png);
 ZSW_LV_IMG_DECLARE(ui_img_gadget_png);
 ZSW_LV_IMG_DECLARE(ui_img_apple);
 ZSW_LV_IMG_DECLARE(ui_img_mail_png);
 ZSW_LV_IMG_DECLARE(ui_img_whatsapp_png);
-ZSW_LV_IMG_DECLARE(ui_img_trash_png);
 ZSW_LV_IMG_DECLARE(ui_img_homeassistant_png);
 ZSW_LV_IMG_DECLARE(ui_img_discord_png);
 ZSW_LV_IMG_DECLARE(ui_img_linkedin_png);
 ZSW_LV_IMG_DECLARE(fb_messenger_logo);
 ZSW_LV_IMG_DECLARE(reddit_logo);
+ZSW_LV_IMG_DECLARE(notif_google);
+ZSW_LV_IMG_DECLARE(notif_spotify);
+ZSW_LV_IMG_DECLARE(notif_chatgpt);
+ZSW_LV_IMG_DECLARE(notif_ntfy);
+ZSW_LV_IMG_DECLARE(notif_play_store);
+ZSW_LV_IMG_DECLARE(notif_chrome);
+ZSW_LV_IMG_DECLARE(notif_photos);
+ZSW_LV_IMG_DECLARE(notif_outlook);
+ZSW_LV_IMG_DECLARE(notif_teams);
+ZSW_LV_IMG_DECLARE(notif_google_news);
+ZSW_LV_IMG_DECLARE(notif_ebay);
+ZSW_LV_IMG_DECLARE(notif_bambu_handy);
+ZSW_LV_IMG_DECLARE(notif_netflix);
+ZSW_LV_IMG_DECLARE(notif_infomentor);
+ZSW_LV_IMG_DECLARE(notif_sonos);
+ZSW_LV_IMG_DECLARE(notif_facebook);
+ZSW_LV_IMG_DECLARE(notif_tradera);
+ZSW_LV_IMG_DECLARE(notif_ps_app);
+ZSW_LV_IMG_DECLARE(notif_claude);
+ZSW_LV_IMG_DECLARE(notif_wallet);
+ZSW_LV_IMG_DECLARE(notif_blocket);
+ZSW_LV_IMG_DECLARE(notif_fit);
 ZSW_LV_IMG_DECLARE(youtube_logo);
 ZSW_LV_IMG_DECLARE(sms_icon);
 ZSW_LV_IMG_DECLARE(google_calendar_icon);
@@ -300,72 +320,68 @@ const void *zsw_ui_utils_icon_from_wmo_weather_code(int code, lv_color_t *color,
     return NULL;
 }
 
+static const struct {
+    const char *name;
+    const void *icon;
+} notification_sources[NOTIFICATION_SRC_NONE] = {
+    [NOTIFICATION_SRC_FB_MESSENGER] = {"Messenger", ZSW_LV_IMG_USE(fb_messenger_logo)},
+    [NOTIFICATION_SRC_COMMON_MESSENGER] = {"Messages", ZSW_LV_IMG_USE(sms_icon)},
+    [NOTIFICATION_SRC_WHATSAPP] = {"WhatsApp", ZSW_LV_IMG_USE(ui_img_whatsapp_png)},
+    [NOTIFICATION_SRC_COMMON_MAIL] = {"Mail", ZSW_LV_IMG_USE(ui_img_mail_png)},
+    [NOTIFICATION_SRC_GMAIL] = {"Gmail", ZSW_LV_IMG_USE(ui_img_mail_png)},
+    [NOTIFICATION_SRC_YOUTUBE] = {"YouTube", ZSW_LV_IMG_USE(youtube_logo)},
+    [NOTIFICATION_SRC_HOME_ASSISTANT] = {"Home Assistant", ZSW_LV_IMG_USE(ui_img_homeassistant_png)},
+    [NOTIFICATION_SRC_DISCORD] = {"Discord", ZSW_LV_IMG_USE(ui_img_discord_png)},
+    [NOTIFICATION_SRC_LINKEDIN] = {"LinkedIn", ZSW_LV_IMG_USE(ui_img_linkedin_png)},
+    [NOTIFICATION_SRC_REDDIT] = {"Reddit", ZSW_LV_IMG_USE(reddit_logo)},
+    [NOTIFICATION_SRC_CALENDAR] = {"Calendar", ZSW_LV_IMG_USE(google_calendar_icon)},
+    [NOTIFICATION_SRC_GOOGLE] = {"Google", ZSW_LV_IMG_USE(notif_google)},
+    [NOTIFICATION_SRC_SPOTIFY] = {"Spotify", ZSW_LV_IMG_USE(notif_spotify)},
+    [NOTIFICATION_SRC_CHATGPT] = {"ChatGPT", ZSW_LV_IMG_USE(notif_chatgpt)},
+    [NOTIFICATION_SRC_NTFY] = {"ntfy", ZSW_LV_IMG_USE(notif_ntfy)},
+    [NOTIFICATION_SRC_PLAY_STORE] = {"Play Store", ZSW_LV_IMG_USE(notif_play_store)},
+    [NOTIFICATION_SRC_CHROME] = {"Chrome", ZSW_LV_IMG_USE(notif_chrome)},
+    [NOTIFICATION_SRC_PHOTOS] = {"Photos", ZSW_LV_IMG_USE(notif_photos)},
+    [NOTIFICATION_SRC_OUTLOOK] = {"Outlook", ZSW_LV_IMG_USE(notif_outlook)},
+    [NOTIFICATION_SRC_TEAMS] = {"Teams", ZSW_LV_IMG_USE(notif_teams)},
+    [NOTIFICATION_SRC_GOOGLE_NEWS] = {"Google News", ZSW_LV_IMG_USE(notif_google_news)},
+    [NOTIFICATION_SRC_EBAY] = {"eBay", ZSW_LV_IMG_USE(notif_ebay)},
+    [NOTIFICATION_SRC_BAMBU_HANDY] = {"Bambu Handy", ZSW_LV_IMG_USE(notif_bambu_handy)},
+    [NOTIFICATION_SRC_NETFLIX] = {"Netflix", ZSW_LV_IMG_USE(notif_netflix)},
+    [NOTIFICATION_SRC_INFOMENTOR] = {"InfoMentor", ZSW_LV_IMG_USE(notif_infomentor)},
+    [NOTIFICATION_SRC_SONOS] = {"Sonos", ZSW_LV_IMG_USE(notif_sonos)},
+    [NOTIFICATION_SRC_FACEBOOK] = {"Facebook", ZSW_LV_IMG_USE(notif_facebook)},
+    [NOTIFICATION_SRC_TRADERA] = {"Tradera", ZSW_LV_IMG_USE(notif_tradera)},
+    [NOTIFICATION_SRC_PS_APP] = {"PS App", ZSW_LV_IMG_USE(notif_ps_app)},
+    [NOTIFICATION_SRC_CLAUDE] = {"Claude", ZSW_LV_IMG_USE(notif_claude)},
+    [NOTIFICATION_SRC_WALLET] = {"Google Wallet", ZSW_LV_IMG_USE(notif_wallet)},
+    [NOTIFICATION_SRC_BLOCKET] = {"Blocket", ZSW_LV_IMG_USE(notif_blocket)},
+    [NOTIFICATION_SRC_FIT] = {"Fit", ZSW_LV_IMG_USE(notif_fit)},
+};
+
 const void *zsw_ui_utils_icon_from_notification(zsw_notification_src_t src)
 {
-    switch (src) {
-        case NOTIFICATION_SRC_FB_MESSENGER:
-            return ZSW_LV_IMG_USE(fb_messenger_logo);
-        case NOTIFICATION_SRC_COMMON_MESSENGER:
-            return ZSW_LV_IMG_USE(sms_icon);
-        case NOTIFICATION_SRC_WHATSAPP:
-            return ZSW_LV_IMG_USE(ui_img_whatsapp_png);
-        case NOTIFICATION_SRC_DISCORD:
-            return ZSW_LV_IMG_USE(ui_img_discord_png);
-        case NOTIFICATION_SRC_GMAIL:
-            return ZSW_LV_IMG_USE(ui_img_mail_png);
-        case NOTIFICATION_SRC_COMMON_MAIL:
-            return ZSW_LV_IMG_USE(ui_img_mail_png);
-        case NOTIFICATION_SRC_HOME_ASSISTANT:
-            return ZSW_LV_IMG_USE(ui_img_homeassistant_png);
-        case NOTIFICATION_SRC_LINKEDIN:
-            return ZSW_LV_IMG_USE(ui_img_linkedin_png);
-        case NOTIFICATION_SRC_REDDIT:
-            return ZSW_LV_IMG_USE(reddit_logo);
-        case NOTIFICATION_SRC_YOUTUBE:
-            return ZSW_LV_IMG_USE(youtube_logo);
-        case NOTIFICATION_SRC_CALENDAR:
-            return ZSW_LV_IMG_USE(google_calendar_icon);
-        default:
-#ifdef CONFIG_BT_ANCS_CLIENT
-            if (ble_ancs_present()) {
-                return ZSW_LV_IMG_USE(ui_img_apple);
-            } else {
-#else
-            {
-#endif
-                return ZSW_LV_IMG_USE(ui_img_gadget_png);
-            }
+    if ((unsigned int)src < NOTIFICATION_SRC_NONE && notification_sources[src].icon) {
+        return notification_sources[src].icon;
     }
+#ifdef CONFIG_BT_ANCS_CLIENT
+    if (ble_ancs_present()) {
+        return ZSW_LV_IMG_USE(ui_img_apple);
+    }
+#endif
+    return ZSW_LV_IMG_USE(ui_img_gadget_png);
 }
 
-const char *zsw_ui_utils_source_from_notification(zsw_notification_src_t src)
+const char *zsw_ui_utils_source_from_notification(const zsw_not_mngr_notification_t *notification)
 {
-    switch (src) {
-        case NOTIFICATION_SRC_FB_MESSENGER:
-            return "Messenger";
-        case NOTIFICATION_SRC_COMMON_MESSENGER:
-            return "Messages";
-        case NOTIFICATION_SRC_WHATSAPP:
-            return "WhatsApp";
-        case NOTIFICATION_SRC_DISCORD:
-            return "Discord";
-        case NOTIFICATION_SRC_GMAIL:
-            return "Gmail";
-        case NOTIFICATION_SRC_COMMON_MAIL:
-            return "Mail";
-        case NOTIFICATION_SRC_HOME_ASSISTANT:
-            return "Home Assistant";
-        case NOTIFICATION_SRC_LINKEDIN:
-            return "LinkedIn";
-        case NOTIFICATION_SRC_REDDIT:
-            return "Reddit";
-        case NOTIFICATION_SRC_YOUTUBE:
-            return "YouTube";
-        case NOTIFICATION_SRC_CALENDAR:
-            return "Calendar";
-        default:
-            return "Unknown";
+    zsw_notification_src_t src = notification->src;
+    if (src == NOTIFICATION_SRC_NONE && notification->title[0]) {
+        return notification->title;
     }
+    if ((unsigned int)src < NOTIFICATION_SRC_NONE && notification_sources[src].name) {
+        return notification_sources[src].name;
+    }
+    return "Unknown";
 }
 
 void zsw_ui_utils_format_duration(char *buf, size_t size, int minutes)

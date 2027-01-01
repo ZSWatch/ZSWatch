@@ -75,7 +75,6 @@ static void notification_app_zbus_notification_remove_callback(const struct zbus
 
 static void on_notification_page_notification_close(uint32_t not_id)
 {
-    // Inform the notification manager to remove the notification.
     zsw_notification_manager_remove(not_id);
 }
 
@@ -84,7 +83,6 @@ static void on_notification_page_notification_open(uint32_t not_id)
     zsw_not_mngr_notification_t not;
 
     if (zsw_notification_manager_get(not_id, &not) == 0) {
-        // Stays until closed, dismissing it removes the notification like a long press.
         zsw_notification_popup_show(&not, on_notification_page_notification_close, 0);
     }
 }

@@ -38,7 +38,7 @@ const void *zsw_ui_utils_icon_from_wmo_weather_code(int code, lv_color_t *color,
 
 const void *zsw_ui_utils_icon_from_notification(zsw_notification_src_t src);
 
-const char *zsw_ui_utils_source_from_notification(zsw_notification_src_t src);
+const char *zsw_ui_utils_source_from_notification(const zsw_not_mngr_notification_t *notification);
 
 /** Format a compact duration, or "-" for an unknown (negative) value. */
 void zsw_ui_utils_format_duration(char *buf, size_t size, int minutes);
