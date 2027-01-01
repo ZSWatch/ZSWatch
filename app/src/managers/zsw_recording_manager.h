@@ -59,6 +59,9 @@ bool zsw_recording_manager_is_saving(void);
 /** @brief Get current audio input level (0-100, peak amplitude percentage). */
 uint8_t zsw_recording_manager_get_audio_level(void);
 
+/** @brief Get the uptime in milliseconds when the most recent recording started. */
+uint32_t zsw_recording_manager_get_start_time_ms(void);
+
 /** @brief Get elapsed recording time in milliseconds. Returns 0 if not recording. */
 uint32_t zsw_recording_manager_get_elapsed_ms(void);
 
