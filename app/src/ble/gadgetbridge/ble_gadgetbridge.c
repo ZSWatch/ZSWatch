@@ -991,8 +991,14 @@ static int parse_gps_data(char *data, int len)
     cJSON *satellites = cJSON_GetObjectItem(root, "satellites");
     cJSON *hdop = cJSON_GetObjectItem(root, "hdop");
 
-    cb.data.data.gps.lat = lat != NULL ? lat->valuedouble : -1;
-    cb.data.data.gps.lon = lon != NULL ? lon->valuedouble : -1;
+    if (!cJSON_IsNumber(lat) || !cJSON_IsNumber(lon) ||
+        !(fabs(lat->valuedouble) <= 90 && fabs(lon->valuedouble) <= 180)) {
+        cJSON_Delete(root);
+        return -EINVAL;
+    }
+
+    cb.data.data.gps.lat = lat->valuedouble;
+    cb.data.data.gps.lon = lon->valuedouble;
     cb.data.data.gps.alt = alt != NULL ? alt->valuedouble : -1;
     cb.data.data.gps.speed = speed != NULL ? speed->valuedouble : -1;
     cb.data.data.gps.time = time != NULL ? time->valuedouble : -1;

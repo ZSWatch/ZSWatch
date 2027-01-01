@@ -94,6 +94,16 @@ void watchface_app_start(lv_obj_t *root_screen, lv_group_t *group, watchface_app
 void watchface_app_stop(void);
 void watchface_change(int index);
 int watchface_app_get_current_face(void);
+
+/**
+ * @brief Get the last phone location in degrees.
+ *
+ * Call from the system workqueue, which also updates the location cache.
+ *
+ * @return true if a location is available.
+ */
+bool watchface_app_get_location(float *latitude, float *longitude);
+
 void watchface_app_register_ui(watchface_ui_api_t *ui);
 
 int watchface_app_get_num_faces(void);

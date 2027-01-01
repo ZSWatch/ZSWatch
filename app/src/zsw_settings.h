@@ -53,6 +53,7 @@ typedef struct {
 } zsw_settings_watchface_t;
 #define ZSW_SETTINGS_KEY_WATCHFACE "watchface"
 #define ZSW_SETTINGS_WATCHFACE (ZSW_SETTINGS_PATH "/" ZSW_SETTINGS_KEY_WATCHFACE)
+#define ZSW_SETTINGS_WATCHFACE_LOCATION "diorama/place"
 
 typedef bool zsw_settings_onboarding_done_t;
 #define ZSW_SETTINGS_KEY_ONBOARDING_DONE "onboard"

@@ -15,6 +15,7 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
@@ -111,6 +112,11 @@ typedef struct delayed_work_item {
     work_type_t             type;
 } delayed_work_item_t;
 
+typedef struct {
+    float latitude;
+    float longitude;
+} watchface_location_t;
+
 static void general_work(struct k_work *item);
 static void open_watchface(void);
 static void on_dropdown_shown(bool shown);
@@ -119,6 +125,7 @@ static void check_notifications(void);
 static void notify_weather(void);
 static void update_ui_from_event(struct k_work *item);
 static void display_active_work_handler(struct k_work *item);
+static void save_location(struct k_work *work);
 static void watchface_gesture_cb(lv_event_t *e);
 
 static void connected(struct bt_conn *conn, uint8_t err);
@@ -138,12 +145,19 @@ static struct k_work_sync cancel_work_sync;
 
 static K_WORK_DEFINE(update_ui_work, update_ui_from_event);
 static K_WORK_DEFINE(display_active_work, display_active_work_handler);
+static K_WORK_DEFINE(location_work, save_location);
 static bool display_active = true;
 static ble_comm_data_type_t last_data_update_type;
 static ble_comm_weather_t last_weather_data;
 static ble_comm_music_info_t last_music_info;
 static ble_comm_music_state_t last_music_state;
 static struct battery_sample_event last_batt_evt = {.percent = 100, .mV = 4300};
+
+static struct k_spinlock location_lock;
+static watchface_location_t pending_location;
+static watchface_location_t location;
+static bool has_location;
+static bool location_loaded;
 
 static bool running;
 static bool is_connected;
@@ -634,9 +648,49 @@ static void watchface_gesture_cb(lv_event_t *e)
     }
 }
 
+/* Both the clock update and the settings write run on the system workqueue. */
+bool watchface_app_get_location(float *latitude, float *longitude)
+{
+    if (!location_loaded && !has_location) {
+        location_loaded = true;
+        has_location = settings_load_one(ZSW_SETTINGS_WATCHFACE_LOCATION, &location, sizeof(location)) == sizeof(location)
+                       && fabsf(location.latitude) <= 90 && fabsf(location.longitude) <= 180;
+    }
+    *latitude = location.latitude;
+    *longitude = location.longitude;
+    return has_location;
+}
+
+static void save_location(struct k_work *work)
+{
+    ARG_UNUSED(work);
+    k_spinlock_key_t key = k_spin_lock(&location_lock);
+    watchface_location_t next = pending_location;
+    k_spin_unlock(&location_lock, key);
+
+    // Half a degree is enough precision for sunrise and sunset.
+    if (has_location && fabsf(next.latitude - location.latitude) < 0.5f &&
+        fabsf(next.longitude - location.longitude) < 0.5f) {
+        return;
+    }
+    location = next;
+    has_location = true;
+    if (settings_save_one(ZSW_SETTINGS_WATCHFACE_LOCATION, &location, sizeof(location)) != 0) {
+        LOG_WRN("Failed to save watchface location");
+    }
+}
+
 static void zbus_ble_comm_data_callback(const struct zbus_channel *chan)
 {
     const struct ble_data_event *event = zbus_chan_const_msg(chan);
+    if (event->data.type == BLE_COMM_DATA_TYPE_GPS) {
+        k_spinlock_key_t key = k_spin_lock(&location_lock);
+        pending_location.latitude = event->data.data.gps.lat;
+        pending_location.longitude = event->data.data.gps.lon;
+        k_spin_unlock(&location_lock, key);
+        k_work_submit(&location_work);
+        return;
+    }
     last_data_update_type = event->data.type;
     if (event->data.type == BLE_COMM_DATA_TYPE_WEATHER) {
         memcpy(&last_weather_data, &event->data.data.weather, sizeof(event->data.data.weather));
