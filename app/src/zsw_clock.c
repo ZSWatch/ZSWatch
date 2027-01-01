@@ -15,6 +15,10 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 700
+#endif
+
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/zbus/zbus.h>
@@ -36,8 +40,6 @@
 
 #if CONFIG_RTC
 static const struct device *const rtc = DEVICE_DT_GET(DT_ALIAS(rtc));
-// Needed to get rid of strptime warning
-char *strptime(const char *buf, const char *format, struct tm *tm);
 static bool rtc_is_available;
 #endif
 
@@ -48,8 +50,17 @@ ZBUS_LISTENER_DEFINE(zsw_clock_lis, zbus_periodic_slow_callback);
 
 LOG_MODULE_REGISTER(zsw_clock, LOG_LEVEL_INF);
 
-static time_t zsw_clock_get_time_unix(void)
+time_t zsw_clock_get_unix_time(void)
 {
+    if (zsw_clock_rtc_available()) {
+        zsw_timeval_t now;
+        struct tm tm = {0};
+
+        zsw_clock_get_time(&now);
+        zsw_timeval_to_tm(&now, &tm);
+        return mktime(&tm);
+    }
+
     struct timeval tv;
 
     gettimeofday(&tv, NULL);
@@ -59,7 +70,7 @@ static time_t zsw_clock_get_time_unix(void)
 
 static void zbus_periodic_slow_callback(const struct zbus_channel *chan)
 {
-    retained.current_time_seconds = zsw_clock_get_time_unix();
+    retained.current_time_seconds = zsw_clock_get_unix_time();
     zsw_retained_ram_update();
 }
 
@@ -81,7 +92,11 @@ void zsw_clock_set_time(zsw_timeval_t *ztm)
     struct timespec tspec;
 
     tspec.tv_nsec = 0;
+#if CONFIG_RTC
+    tspec.tv_sec = mktime(rtc_time_to_tm(&ztm->tm));
+#else
     tspec.tv_sec = mktime(&ztm->tm);
+#endif
 
     clock_settime(CLOCK_REALTIME, &tspec);
 }
@@ -144,8 +159,7 @@ void zsw_timeval_to_tm(zsw_timeval_t *ztm, struct tm *tm)
 
 static int zsw_clock_init(void)
 {
-    // The RTC stores local calendar fields; mktime needs the retained timezone
-    // even when the hardware clock is already running successfully.
+    // The RTC stores local time, so mktime needs the retained timezone.
     zsw_clock_set_timezone(retained.timezone);
 #if CONFIG_RTC
     if (!device_is_ready(rtc)) {
@@ -221,7 +235,6 @@ fallback:
         tspec.tv_nsec = 0;
 
         clock_settime(CLOCK_REALTIME, &tspec);
-        zsw_clock_set_timezone(retained.timezone);
 
         zsw_periodic_chan_add_obs(&periodic_event_1s_chan, &zsw_clock_lis);
         LOG_WRN("Using internal software clock (no RTC). Time is restored from retained RAM but will not advance while powered off.");

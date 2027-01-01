@@ -54,12 +54,7 @@ struct zsw_hr_manager_snapshot {
 };
 
 #define ZSW_HR_HISTORY_CAPACITY 32
-struct zsw_hr_history_point {
-    int64_t timestamp_ms;
-    uint32_t sequence;
-    int16_t bpm;
-    uint8_t confidence;
-};
+#define ZSW_HR_MINUTES (24 * 60)
 
 #ifdef CONFIG_ZSW_HR_MANAGER
 int zsw_hr_manager_init(void);
@@ -67,11 +62,28 @@ int zsw_hr_manager_set_mode(zsw_hr_setting_t mode);
 int zsw_hr_manager_measure_now(void);
 int zsw_hr_manager_cancel_measurement(void);
 void zsw_hr_manager_get_snapshot(struct zsw_hr_manager_snapshot *snapshot);
-size_t zsw_hr_manager_get_history(struct zsw_hr_history_point *points, size_t capacity);
+/** Recent accepted readings in bpm, oldest first. */
+size_t zsw_hr_manager_get_history(int16_t *bpm, size_t capacity);
+
+/**
+ * @brief Copy the average heart rate for each minute, oldest first.
+ *
+ * @param bpm Output buffer with one value per minute, ending at the current minute.
+ *            Zero marks a missing reading.
+ * @param count Number of minutes to copy, limited to ZSW_HR_MINUTES.
+ * @return Number of minutes written, or zero if there is no history or the clock is unset.
+ */
+size_t zsw_hr_manager_get_minutes(uint8_t *bpm, size_t count);
 #else
-static inline size_t zsw_hr_manager_get_history(struct zsw_hr_history_point *points, size_t capacity)
+static inline size_t zsw_hr_manager_get_minutes(uint8_t *bpm, size_t count)
 {
-    ARG_UNUSED(points);
+    ARG_UNUSED(bpm);
+    ARG_UNUSED(count);
+    return 0;
+}
+static inline size_t zsw_hr_manager_get_history(int16_t *bpm, size_t capacity)
+{
+    ARG_UNUSED(bpm);
     ARG_UNUSED(capacity);
     return 0;
 }

@@ -16,8 +16,8 @@
  */
 
 /*
- * Glanceable tiles, opened by swiping right on the watchface: weather, steps,
- * heart rate, music and battery. Tapping a tile opens its app.
+ * Glanceable tiles, opened by swiping right on the watchface: heart rate,
+ * music, weather, steps and battery. Tapping a tile opens its app.
  */
 
 #include <zephyr/kernel.h>
@@ -114,17 +114,12 @@ static void collect(void)
 
 #ifdef CONFIG_ZSW_HR_MANAGER
     struct zsw_hr_manager_snapshot snapshot;
-    struct zsw_hr_history_point history[TILES_HR_POINTS];
 
     zsw_hr_manager_get_snapshot(&snapshot);
     data.hr_available = snapshot.status != ZSW_HR_STATUS_UNAVAILABLE;
     data.hr_bpm = snapshot.has_sample ? snapshot.sample.heart_rate_bpm : 0;
     data.hr_age_s = snapshot.has_sample ? (k_uptime_get() - snapshot.sample.timestamp_ms) / 1000 : 0;
-    size_t num = zsw_hr_manager_get_history(history, ARRAY_SIZE(history));
-    data.hr_num_points = num;
-    for (size_t i = 0; i < num; i++) {
-        data.hr_points[i] = history[i].bpm;
-    }
+    data.hr_num_points = zsw_hr_manager_get_history(data.hr_points, ARRAY_SIZE(data.hr_points));
 #endif
 }
 
