@@ -1001,7 +1001,9 @@ static int parse_gps_data(char *data, int len)
     cb.data.data.gps.lon = lon->valuedouble;
     cb.data.data.gps.alt = alt != NULL ? alt->valuedouble : -1;
     cb.data.data.gps.speed = speed != NULL ? speed->valuedouble : -1;
-    cb.data.data.gps.time = time != NULL ? time->valuedouble : -1;
+    if (cJSON_IsNumber(time) && time->valuedouble > 0 && time->valuedouble < (double)INT64_MAX) {
+        cb.data.data.gps.time = (uint64_t)time->valuedouble;
+    }
     cb.data.data.gps.satellites = satellites != NULL ? satellites->valueint : -1;
     cb.data.data.gps.hdop = hdop != NULL ? hdop->valuedouble : -1;
 

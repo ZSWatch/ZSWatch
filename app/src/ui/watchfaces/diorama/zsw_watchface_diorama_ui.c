@@ -29,6 +29,7 @@
 #include "ui/zsw_ui_theme.h"
 #include "ui/zsw_ui_widgets.h"
 #include "applications/watchface/watchface_app.h"
+#include "managers/zsw_location_manager.h"
 #include "sensors/zsw_imu.h"
 #include "zsw_weather.h"
 #include "diorama_icons.h"
@@ -617,7 +618,13 @@ static void watchface_set_datetime(int day_of_week, int date, int day, int month
     sky.day = date;
     sky.minute_of_day = hour * 60 + minute;
     sky.utc_offset_min = (timeutil_timegm(&local) - epoch) / 60;
-    sky.has_place = watchface_app_get_location(&sky.latitude, &sky.longitude);
+
+    zsw_location_t location;
+    sky.has_place = zsw_location_manager_get_last_known(&location);
+    if (sky.has_place) {
+        sky.latitude = location.latitude;
+        sky.longitude = location.longitude;
+    }
 
     if (!demo.active) {
         show_time(sky.minute_of_day);

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 target_sources(app PRIVATE zsw_app_manager.c)
+target_sources(app PRIVATE zsw_location_manager.c)
 target_sources(app PRIVATE zsw_notification_manager.c)
 target_sources(app PRIVATE zsw_phone_app_publisher.c)
 target_sources(app PRIVATE zsw_power_manager.c)
