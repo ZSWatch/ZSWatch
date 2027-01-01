@@ -19,6 +19,7 @@
 #include "ble/ble_ancs.h"
 #include "managers/zsw_notification_manager.h"
 #include <lvgl.h>
+#include <stdio.h>
 #include <zephyr/logging/log.h>
 
 LOG_MODULE_REGISTER(zsw_ui_utils, LOG_LEVEL_WRN);
@@ -367,13 +368,17 @@ const char *zsw_ui_utils_source_from_notification(zsw_notification_src_t src)
     }
 }
 
-void zsw_ui_utils_seconds_to_day_hour_min(int seconds, int *days, int *hours, int *minutes)
+void zsw_ui_utils_format_duration(char *buf, size_t size, int minutes)
 {
-    *days = seconds / (24 * 3600);
-    seconds = seconds % (24 * 3600);
-    *hours = seconds / 3600;
-    seconds = seconds % 3600;
-    *minutes = seconds / 60;
+    if (minutes < 0) {
+        snprintf(buf, size, "-");
+    } else if (minutes >= 24 * 60) {
+        snprintf(buf, size, "%dd %dh", minutes / (24 * 60), (minutes / 60) % 24);
+    } else if (minutes >= 60) {
+        snprintf(buf, size, "%dh %dm", minutes / 60, minutes % 60);
+    } else {
+        snprintf(buf, size, "%dm", minutes);
+    }
 }
 
 const void *zsw_ui_utils_battery_icon(int percent)

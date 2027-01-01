@@ -20,8 +20,9 @@
 #include <inttypes.h>
 #include <stdbool.h>
 #include <lvgl.h>
+#include "events/battery_event.h"
 
-#define BATTERY_APP_SAMPLE_INTERVAL_MIN         1
+#define BATTERY_APP_SAMPLE_INTERVAL_MIN         15
 
 typedef void(*on_clear_history)(void);
 
@@ -31,4 +32,4 @@ void battery_ui_remove(void);
 
 void battery_ui_add_measurement(int percent, int voltage);
 
-void battery_ui_update(int ttf, int tte, const char *status_text, const char *error_text, int charging);
+void battery_ui_update(const struct battery_sample_event *sample, const char *status_text, const char *error_text);

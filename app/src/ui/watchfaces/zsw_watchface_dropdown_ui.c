@@ -356,40 +356,26 @@ void zsw_watchface_dropdown_ui_set_music_info(char *track_name, char *artist)
     lv_label_set_text_fmt(ui_music_info_label, "%s - %s", name, track);
 }
 
-void zsw_watchface_dropdown_ui_set_battery_info(uint8_t battery_percent, bool is_charging, int tte, int ttf)
+void zsw_watchface_dropdown_ui_set_battery_info(const struct battery_sample_event *sample)
 {
-    int days;
-    int hours;
-    int minutes;
-
     if (!dropdown_root) {
         return;
     }
-    lv_img_set_src(ui_battery_state, zsw_ui_utils_battery_icon(battery_percent));
+    lv_img_set_src(ui_battery_state, zsw_ui_utils_battery_icon(sample->percent));
 
-    if (is_charging) {
+    if (sample->is_charging) {
         lv_obj_clear_flag(ui_battery_charge_state, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(ui_battery_charge_state, LV_OBJ_FLAG_HIDDEN);
     }
 
-    if (tte > 0) {
-        zsw_ui_utils_seconds_to_day_hour_min(tte, &days, &hours, &minutes);
-        if (days == 0 && hours == 0) {
-            lv_label_set_text_fmt(ui_remaining_time_bat_label, "%dm", minutes);
-        } else {
-            lv_label_set_text_fmt(ui_remaining_time_bat_label, "%dd %dh", days, hours);
-        }
-    } else if (ttf > 0) {
-        zsw_ui_utils_seconds_to_day_hour_min(ttf, &days, &hours, &minutes);
-        if (days == 0 && hours == 0) {
-            lv_label_set_text_fmt(ui_remaining_time_bat_label, "%dm", minutes);
-        } else {
-            // Charging should never take more than 24 hours, hence hour min is enough
-            lv_label_set_text_fmt(ui_remaining_time_bat_label, "%dh %dm", hours, minutes);
-        }
+    int minutes = zsw_battery_time_minutes(sample);
+    if (minutes > 0) {
+        char duration[20];
+        zsw_ui_utils_format_duration(duration, sizeof(duration), minutes);
+        lv_label_set_text(ui_remaining_time_bat_label, duration);
     } else {
-        lv_label_set_text_fmt(ui_remaining_time_bat_label, "%d%%", battery_percent);
+        lv_label_set_text_fmt(ui_remaining_time_bat_label, "%d%%", sample->percent);
     }
 }
 

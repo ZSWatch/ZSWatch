@@ -286,17 +286,6 @@ static void tile_changed(lv_event_t *e)
     update_dots();
 }
 
-static void format_duration(char *buf, size_t size, int minutes)
-{
-    if (minutes >= 24 * 60) {
-        snprintf(buf, size, "%dd %dh", minutes / (24 * 60), (minutes / 60) % 24);
-    } else if (minutes >= 60) {
-        snprintf(buf, size, "%dh %dm", minutes / 60, minutes % 60);
-    } else {
-        snprintf(buf, size, "%dm", minutes);
-    }
-}
-
 void tiles_ui_update(const tiles_data_t *data)
 {
     char buf[48];
@@ -334,7 +323,7 @@ void tiles_ui_update(const tiles_data_t *data)
             if (data->hr_age_s < 60) {
                 lv_label_set_text(hr.age, "Just now");
             } else {
-                format_duration(buf, sizeof(buf), data->hr_age_s / 60);
+                zsw_ui_utils_format_duration(buf, sizeof(buf), data->hr_age_s / 60);
                 lv_label_set_text_fmt(hr.age, "%s ago", buf);
             }
         } else {
@@ -371,7 +360,7 @@ void tiles_ui_update(const tiles_data_t *data)
     snprintf(buf, sizeof(buf), "%d", percent);
     set_number(battery.percent, &ui_font_aliean_47, buf);
     if (data->battery_minutes_left > 0) {
-        format_duration(buf, sizeof(buf), data->battery_minutes_left);
+        zsw_ui_utils_format_duration(buf, sizeof(buf), data->battery_minutes_left);
         lv_label_set_text_fmt(battery.status, data->battery_charging ? LV_SYMBOL_CHARGE " %s to full" : "%s left", buf);
     } else if (data->battery_charging) {
         lv_label_set_text(battery.status, LV_SYMBOL_CHARGE " Charging");

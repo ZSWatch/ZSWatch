@@ -1,15 +1,4 @@
-#ifndef __ZSW_PMIC__H__
-#define __ZSW_PMIC__H__
-#include "events/battery_event.h"
-
-int zsw_pmic_get_full_state(struct battery_sample_event *sample);
-
-/**
- * @brief Get whether VBUS (USB power) is connected to the PMIC.
- *
- * @return true if VBUS is connected, false otherwise.
- */
-int zsw_pmic_get_vbus_connected(void);
+#pragma once
 
 /**
  * @brief Get a human-readable string for the charger status register value.
@@ -45,5 +34,3 @@ int zsw_pmic_power_down(void);
  * @return 0 if successful, otherwise an error code.
  */
 int zsw_pmic_reset(void);
-
-#endif /* __ZSW_PMIC__H__ */

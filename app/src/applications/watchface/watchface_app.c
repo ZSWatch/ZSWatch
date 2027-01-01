@@ -413,8 +413,7 @@ static void refresh_ui(void)
     if (watchfaces[watchface_settings.watchface_index]->set_charging) {
         watchfaces[watchface_settings.watchface_index]->set_charging(last_batt_evt.is_charging);
     }
-    zsw_watchface_dropdown_ui_set_battery_info(last_batt_evt.percent, last_batt_evt.is_charging, last_batt_evt.tte,
-                                               last_batt_evt.ttf);
+    zsw_watchface_dropdown_ui_set_battery_info(&last_batt_evt);
     if (strlen(last_weather_data.report_text) > 0) {
         notify_weather();
     }
@@ -674,7 +673,7 @@ static void zbus_battery_sample_data_callback(const struct zbus_channel *chan)
         if (watchfaces[watchface_settings.watchface_index]->set_charging) {
             watchfaces[watchface_settings.watchface_index]->set_charging(event->is_charging);
         }
-        zsw_watchface_dropdown_ui_set_battery_info(last_batt_evt.percent, event->is_charging, event->tte, event->ttf);
+        zsw_watchface_dropdown_ui_set_battery_info(event);
     }
 }
 

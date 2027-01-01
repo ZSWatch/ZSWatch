@@ -40,7 +40,8 @@ const void *zsw_ui_utils_icon_from_notification(zsw_notification_src_t src);
 
 const char *zsw_ui_utils_source_from_notification(zsw_notification_src_t src);
 
-void zsw_ui_utils_seconds_to_day_hour_min(int seconds, int *days, int *hours, int *minutes);
+/** Format a compact duration, or "-" for an unknown (negative) value. */
+void zsw_ui_utils_format_duration(char *buf, size_t size, int minutes);
 
 /**
  * Returns the battery icon image source for the given battery percentage.

@@ -22,7 +22,6 @@
 #include "zsw_clock.h"
 #include <zsw_coredump.h>
 #include <zsw_cpu_freq.h>
-#include "fuel_gauge/zsw_pmic.h"
 #include "managers/zsw_power_manager.h"
 #include "managers/zsw_app_manager.h"
 #include "drivers/zsw_vibration_motor.h"
@@ -81,34 +80,42 @@ static int cmd_stack(const struct shell *sh, size_t argc, char **argv)
 SHELL_CMD_ARG_REGISTER(stack, NULL, "Show stack high-water use; optional thread-name filter", cmd_stack, 1, 1);
 #endif
 
-#ifdef CONFIG_DT_HAS_NORDIC_NPM1300_ENABLED
-
 static int cmd_battery(const struct shell *sh, size_t argc, char **argv)
 {
+    ARG_UNUSED(argc);
+    ARG_UNUSED(argv);
+    /* Only the PMIC worker advances the gauge. Show the same sample as the UI. */
     struct battery_sample_event sample;
-    int ret = zsw_pmic_get_full_state(&sample);
+    int ret = zbus_chan_read(&battery_sample_data_chan, &sample, K_MSEC(100));
 
-    if (ret != 0) {
-        shell_error(sh, "Failed to read battery status");
-        return ret;
+    if (ret != 0 || sample.mV <= 0) {
+        shell_error(sh, "Battery sample unavailable");
+        return ret != 0 ? ret : -ENODATA;
     }
 
     shell_print(sh, "Battery Status:");
     shell_print(sh, "  Voltage:     %d mV", sample.mV);
-    shell_print(sh, "  Level:       %d%%", (int)sample.percent);
-    shell_print(sh, "  Temperature: %.1f C", sample.temperature);
+    shell_print(sh, "  Level:       %d%%", sample.percent);
+    if (!sample.pmic_data_valid) {
+        return 0;
+    }
+
+    char duration[20] = "-";
+    int minutes = zsw_battery_time_minutes(&sample);
+    if (minutes > 0) {
+        snprintf(duration, sizeof(duration), "%d min", minutes);
+    }
+    shell_print(sh, "  %s %.1f C", sample.temperature_is_die ? "PMIC temp:  " : "Temperature:", sample.temperature);
     shell_print(sh, "  Current:     %.2f mA", sample.avg_current * 1000);
     shell_print(sh, "  Charging:    %s", sample.is_charging ? "Yes" : "No");
-    shell_print(sh, "  Time to empty: %.0f min", sample.tte);
-    shell_print(sh, "  Time to full:  %.0f min", sample.ttf);
-    shell_print(sh, "  VBUS:        %s", zsw_pmic_get_vbus_connected() ? "Connected" : "Disconnected");
+    shell_print(sh, "  Time to empty: %s", sample.is_charging ? "-" : duration);
+    shell_print(sh, "  Time to full:  %s", sample.is_charging ? duration : "-");
+    shell_print(sh, "  VBUS:        %s", sample.vbus_connected ? "Connected" : "Disconnected");
 
     return 0;
 }
 
 SHELL_CMD_ARG_REGISTER(battery, NULL, "Show battery voltage, level, and charging status", cmd_battery, 1, 0);
-
-#endif
 
 static int cmd_factory_reset(const struct shell *sh, size_t argc, char **argv)
 {
@@ -768,7 +775,7 @@ SHELL_CMD_ARG_REGISTER(touchup,   NULL, "Release touch: touchup",               
 
 static int cmd_event_battery(const struct shell *sh, size_t argc, char **argv)
 {
-    if (argc < 2) {
+    if (argc < 2 || (argc > 2 && strcmp(argv[2], "0") != 0 && strcmp(argv[2], "1") != 0)) {
         shell_error(sh, "Usage: event battery <percent> [charging:0|1]");
         return -EINVAL;
     }
@@ -786,11 +793,13 @@ static int cmd_event_battery(const struct shell *sh, size_t argc, char **argv)
         .mV = 3700 + (percent * 5),
         .percent = percent,
         .temperature = 25.0f,
-        .avg_current = charging ? -0.1f : 0.01f,
-        .tte = charging ? 0 : (float)(percent * 6),
-        .ttf = charging ? (float)((100 - percent) * 3) : 0,
+        .avg_current = charging ? 0.1f : -0.01f,
+        .tte = charging ? 0 : percent * 6 * 60,
+        .ttf = charging ? (100 - percent) * 3 * 60 : 0,
+        .status = charging ? BIT(3) : 0, /* nPM1300 constant current */
         .is_charging = charging,
         .pmic_data_valid = true,
+        .vbus_connected = charging,
     };
 
     int ret = zbus_chan_pub(&battery_sample_data_chan, &evt, K_MSEC(100));

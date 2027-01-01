@@ -16,6 +16,8 @@
  */
 
 #include "battery_event.h"
+#include <limits.h>
+#include <math.h>
 #include <zephyr/zbus/zbus.h>
 
 ZBUS_CHAN_DEFINE(battery_sample_data_chan,
@@ -25,3 +27,17 @@ ZBUS_CHAN_DEFINE(battery_sample_data_chan,
                  ZBUS_OBSERVERS(watchface_battery_event, zsw_phone_app_publisher_battery_event),
                  ZBUS_MSG_INIT()
                 );
+
+int zsw_battery_time_minutes(const struct battery_sample_event *sample)
+{
+    if (!sample->pmic_data_valid || (sample->vbus_connected && !sample->is_charging)) {
+        return -1;
+    }
+
+    float seconds = sample->is_charging ? sample->ttf : sample->tte;
+    if (!isfinite(seconds) || seconds <= 0.0f || seconds >= (float)INT_MAX) {
+        return -1;
+    }
+
+    return (int)ceilf(seconds / 60.0f);
+}

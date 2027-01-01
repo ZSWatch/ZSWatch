@@ -271,7 +271,9 @@ Search for `JST RC 3.7V 1S` batteries and pick a suitable reseller. Just make su
 ![Battery connector example](/img/images-dk-battery.png)
 
 :::note Battery percentage and time estimates
-The nPM1300 PMIC calculates battery state-of-charge (%), time-to-empty, and time-to-full based on a **profiled battery model**. The firmware ships with a profile for a specific battery, so using a different LiPo (especially one with a larger capacity, e.g. >300 mAh) will make these estimates inaccurate. The voltage reading stays correct regardless of which battery you use. For more details on battery profiling, see the [nRF Connect Power Manager documentation](https://docs.nordicsemi.com/bundle/nrf-connect-npm/page/profiling_battery.html).
+The firmware uses measurements from the nPM1300 and a **profiled battery model** to estimate charge level and remaining time. The Battery app shows **Full in** while charging and **Empty in** on battery power. A dash means the estimate is unavailable. The gauge may need several samples after startup or a change in charging state.
+
+The included profile is for the LD403533 cell. A different LiPo can give inaccurate percentage and time estimates. The measured voltage is independent of the profile. See [battery profiling in nRF Connect Power Manager](https://docs.nordicsemi.com/bundle/nrf-connect-npm/page/profiling_battery.html).
 :::
 
 

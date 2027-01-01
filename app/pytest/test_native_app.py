@@ -176,6 +176,34 @@ class TestNativeSim:
 
         sim.shell_command("app state")
 
+    def test_battery_estimates(self, sim):
+        """Check time units and direction through the same event channel as the UI."""
+        # Let the simulator publish its first automatic sample before injecting one.
+        time.sleep(1)
+        for percent, charging, empty, full in (
+            (90, 1, "-", "30 min"),
+            (50, 0, "300 min", "-"),
+            (100, 1, "-", "-"),
+            (0, 0, "-", "-"),
+        ):
+            start = len(sim.get_shell_output())
+            sim.shell_command(f"event battery {percent} {charging}")
+            sim.shell_command("battery")
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                assert not sim.has_crash(), sim.get_logs()
+                output = sim.get_shell_output()[start:]
+                if re.search(r"VBUS:\s+(Connected|Disconnected)", output):
+                    break
+                time.sleep(0.05)
+            else:
+                pytest.fail(f"Missing battery response: {sim.get_shell_output()[start:]}")
+            state = "Yes" if charging else "No"
+            assert re.search(rf"Charging:\s+{state}", output), output
+            assert re.search(rf"Level:\s+{percent}%", output), output
+            assert re.search(rf"Time to empty:\s+{empty}(?:\s|\x1b)", output), output
+            assert re.search(rf"Time to full:\s+{full}(?:\s|\x1b)", output), output
+
 
 @pytest.mark.linux_only
 class TestNativeFloorCounter:
