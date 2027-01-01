@@ -24,6 +24,7 @@
 #include <zephyr/zbus/zbus.h>
 #include "events/accel_event.h"
 #include "sensors/zsw_imu.h"
+#include "zsw_clock.h"
 #include "zsw_settings.h"
 
 LOG_MODULE_REGISTER(zsw_hr_manager, LOG_LEVEL_INF);
@@ -33,6 +34,8 @@ LOG_MODULE_REGISTER(zsw_hr_manager, LOG_LEVEL_INF);
 #define RETRY_DELAY_MS 30000LL
 #define MOTION_QUALIFY_MS 2000LL
 #define MAX_REPORT_AGE_MS 3000LL
+#define MINUTES_SAVE_INTERVAL K_MINUTES(15)
+#define MIN_VALID_EPOCH_S 1700000000
 
 typedef enum {
     HR_ACTION_NONE,
@@ -63,10 +66,23 @@ typedef struct {
     int64_t last_processed;
     // Last fresh report from the sensor, used to detect a stalled sensor
     int64_t last_frame_ms;
-    struct zsw_hr_history_point history[ZSW_HR_HISTORY_CAPACITY];
+    int16_t history[ZSW_HR_HISTORY_CAPACITY];
     size_t history_count;
     size_t history_next;
 } hr_manager_t;
+
+/* Persist the ring in place. Slot m % ZSW_HR_MINUTES holds the average for Unix minute m. */
+struct hr_minutes {
+    uint32_t last_minute;
+    uint8_t bpm[ZSW_HR_MINUTES];
+    uint32_t sum;
+    uint32_t count;
+};
+
+static struct hr_minutes minutes;
+
+static void save_minutes_work_handler(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(save_minutes_work, save_minutes_work_handler);
 
 static K_MUTEX_DEFINE(manager_lock);
 static K_MUTEX_DEFINE(mode_save_lock);
@@ -106,12 +122,73 @@ static bool sample_accepted(const struct zsw_hr_sample *sample)
            sample->heart_rate_bpm >= 30 && sample->heart_rate_bpm <= 210;
 }
 
-static void add_to_history_locked(const struct zsw_hr_sample *sample)
+static uint32_t current_minute(void)
 {
-    mgr.history[mgr.history_next] = (struct zsw_hr_history_point) {
-        .timestamp_ms = sample->timestamp_ms, .sequence = mgr.state.sequence,
-        .bpm = sample->heart_rate_bpm, .confidence = sample->heart_rate_confidence,
-    };
+    time_t now = zsw_clock_get_unix_time();
+
+    return now >= MIN_VALID_EPOCH_S ? now / 60 : 0;
+}
+
+static void record_minute_locked(uint32_t minute, uint8_t bpm)
+{
+    if (minute != minutes.last_minute) {
+        /* After a clock correction, discard future readings but keep the earlier history. */
+        uint32_t first = MIN(minute, minutes.last_minute);
+        uint32_t last = MAX(minute, minutes.last_minute);
+        if (last - first >= ZSW_HR_MINUTES) {
+            memset(minutes.bpm, 0, sizeof(minutes.bpm));
+        } else {
+            for (uint32_t m = first + 1; m <= last; m++) {
+                minutes.bpm[m % ZSW_HR_MINUTES] = 0;
+            }
+        }
+        minutes.last_minute = minute;
+        minutes.sum = 0;
+        minutes.count = 0;
+    }
+    minutes.sum += bpm;
+    minutes.count++;
+    minutes.bpm[minute % ZSW_HR_MINUTES] = minutes.sum / minutes.count;
+}
+
+static void save_minutes_work_handler(struct k_work *work)
+{
+    ARG_UNUSED(work);
+    struct hr_minutes snapshot;
+
+    k_mutex_lock(&manager_lock, K_FOREVER);
+    snapshot = minutes;
+    k_mutex_unlock(&manager_lock);
+
+    int rc = settings_save_one(ZSW_SETTINGS_HR_MINUTES, &snapshot, sizeof(snapshot));
+    if (rc) {
+        LOG_ERR("Failed to save HR minutes: %d", rc);
+    }
+}
+
+static int load_minutes(const char *key, size_t len, settings_read_cb read_cb, void *cb_arg, void *param)
+{
+    ARG_UNUSED(key);
+    ARG_UNUSED(param);
+    if ((len != sizeof(minutes) && len != offsetof(struct hr_minutes, sum)) ||
+        read_cb(cb_arg, &minutes, len) != (ssize_t)len) {
+        memset(&minutes, 0, sizeof(minutes));
+        return -EINVAL;
+    }
+
+    /* Older records only saved the average. Use it as one reading if the counters are missing or invalid. */
+    uint8_t last = minutes.bpm[minutes.last_minute % ZSW_HR_MINUTES];
+    if (len < sizeof(minutes) || !minutes.count || minutes.count > SEC_PER_MIN * MSEC_PER_SEC ||
+        minutes.sum / minutes.count != last) {
+        minutes.sum = last;
+        minutes.count = last ? 1 : 0;
+    }
+    return 0;
+}
+
+static void add_to_history_locked(int16_t bpm)
+{
+    mgr.history[mgr.history_next] = bpm;
     mgr.history_next = (mgr.history_next + 1) % ZSW_HR_HISTORY_CAPACITY;
     if (mgr.history_count < ZSW_HR_HISTORY_CAPACITY) {
         mgr.history_count++;
@@ -152,7 +229,7 @@ static bool process_sample_locked(int64_t now)
     mgr.state.has_sample = true;
     mgr.state.sequence++;
     mgr.state.error = 0;
-    add_to_history_locked(&sample);
+    add_to_history_locked(sample.heart_rate_bpm);
     if (mgr.state.manual && sample.timestamp_ms > mgr.manual_since) {
         mgr.state.manual = false;
         mgr.next_due = now + BACKGROUND_INTERVAL_MS;
@@ -258,16 +335,38 @@ void zsw_hr_manager_get_snapshot(struct zsw_hr_manager_snapshot *snapshot)
     k_mutex_unlock(&manager_lock);
 }
 
-size_t zsw_hr_manager_get_history(struct zsw_hr_history_point *points, size_t capacity)
+size_t zsw_hr_manager_get_history(int16_t *bpm, size_t capacity)
 {
-    if (!points || !capacity) {
+    if (!bpm || !capacity) {
         return 0;
     }
     k_mutex_lock(&manager_lock, K_FOREVER);
     size_t count = MIN(capacity, mgr.history_count);
     size_t first = (mgr.history_next + ZSW_HR_HISTORY_CAPACITY - count) % ZSW_HR_HISTORY_CAPACITY;
     for (size_t i = 0; i < count; i++) {
-        points[i] = mgr.history[(first + i) % ZSW_HR_HISTORY_CAPACITY];
+        bpm[i] = mgr.history[(first + i) % ZSW_HR_HISTORY_CAPACITY];
+    }
+    k_mutex_unlock(&manager_lock);
+    return count;
+}
+
+size_t zsw_hr_manager_get_minutes(uint8_t *bpm, size_t count)
+{
+    uint32_t now = current_minute();
+
+    if (!bpm || !count || !now) {
+        return 0;
+    }
+    count = MIN(count, ZSW_HR_MINUTES);
+    k_mutex_lock(&manager_lock, K_FOREVER);
+    if (!minutes.last_minute) {
+        k_mutex_unlock(&manager_lock);
+        return 0;
+    }
+    for (size_t i = 0; i < count; i++) {
+        uint32_t minute = now - (count - 1 - i);
+        bool in_history = minute <= minutes.last_minute && minutes.last_minute - minute < ZSW_HR_MINUTES;
+        bpm[i] = in_history ? minutes.bpm[minute % ZSW_HR_MINUTES] : 0;
     }
     k_mutex_unlock(&manager_lock);
     return count;
@@ -421,6 +520,8 @@ static void start_sensor(void)
  */
 static int64_t run_once(void)
 {
+    /* Only the manager thread changes active. Keep RTC reads outside the lock. */
+    uint32_t minute = mgr.active ? current_minute() : 0;
     int64_t now = k_uptime_get();
     hr_action_t action = HR_ACTION_NONE;
     struct zsw_hr_sample published;
@@ -433,6 +534,9 @@ static int64_t run_once(void)
 
     if (completed) {
         published = mgr.state.sample;
+        if (minute) {
+            record_minute_locked(minute, published.heart_rate_bpm);
+        }
     }
     if ((mgr.stop_pending && now >= mgr.retry_after) ||
         (mgr.active && attempt_ends_locked(now, moving, continuous, completed, manual_requested))) {
@@ -455,6 +559,9 @@ static int64_t run_once(void)
     k_mutex_unlock(&manager_lock);
 
     if (completed) {
+        if (minute) {
+            k_work_schedule(&save_minutes_work, MINUTES_SAVE_INTERVAL);
+        }
         zbus_chan_pub(&hr_sample_data_chan, &published, K_MSEC(20));
     }
     if (action == HR_ACTION_STOP) {
@@ -493,6 +600,9 @@ int zsw_hr_manager_init(void)
     }
     if (settings_subsys_init() || settings_load_subtree_direct(ZSW_SETTINGS_HR_MODE, load_mode, &mode)) {
         LOG_ERR("Failed to load HR mode");
+    }
+    if (settings_load_subtree_direct(ZSW_SETTINGS_HR_MINUTES, load_minutes, NULL)) {
+        LOG_ERR("Failed to load HR minutes");
     }
     int rc = zsw_hr_register_callback(sample_received, NULL);
     if (rc) {

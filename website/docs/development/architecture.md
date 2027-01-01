@@ -216,7 +216,7 @@ The **HR Manager** (`app/src/managers/zsw_hr_manager.c/h`) orchestrates heart ra
 Key features:
 - **Mode control**: `zsw_hr_manager_set_mode()` to switch between Off/Background/Continuous
 - **Manual measurements**: `zsw_hr_manager_measure_now()` for on-demand readings
-- **History tracking**: Up to 32 historical HR readings accessible via `zsw_hr_manager_get_history()`
+- Tiles uses `zsw_hr_manager_get_history()` for up to 32 recent BPM readings. The HR graph and `hr history` shell command use `zsw_hr_manager_get_minutes()` for a day of minute averages. A zero marks a minute without a reading.
 - **State snapshot**: `zsw_hr_manager_get_snapshot()` provides current measurement status, latest sample, and next measurement time
 - **Motion-aware**: Background mode respects accelerometer data to avoid unnecessary measurements when stationary
 
