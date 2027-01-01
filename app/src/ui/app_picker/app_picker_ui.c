@@ -23,38 +23,37 @@
 #include "lvgl_editor_gen.h"
 #include "managers/zsw_app_manager.h"
 #include "ui/utils/zsw_ui_utils.h"
+#include "ui/zsw_ui_theme.h"
+#include "ui/zsw_ui_widgets.h"
 
 LOG_MODULE_REGISTER(app_picker_ui, LOG_LEVEL_DBG);
 
-/* Number of items displayed per page (6 outer + 1 center) */
-#define ITEMS_PER_PAGE 7
-
-/* Number of slots on the circular picker */
 #define NUM_SLOTS 7
 
-/* Maximum number of picker items (apps + folders) */
 #define MAX_PICKER_ITEMS 32
 
-ZSW_LV_IMG_DECLARE(close_icon);
+/* Icons made by scripts/generate_app_icons.py are this size and include their own disc */
+#define FULL_ICON_SIZE 56
 
-typedef enum {
-    PICKER_ITEM_APP,
-    PICKER_ITEM_FOLDER
-} picker_item_type_t;
+#define SLOT_ANIM_OFFSET_PX 10
+#define SLOT_ANIM_STAGGER_MS 20
+
 typedef struct {
-    picker_item_type_t type;
-    union {
-        application_t *app;
-        struct {
-            zsw_app_category_t category;
-            const char *name;
-            const void *icon;
-            lv_color_t color;
-        } folder;
-    };
+    application_t *app;
+    zsw_app_category_t folder;
 } picker_item_t;
 
-static const zsw_app_folder_info_t *folder_info;
+static const struct {
+    const char *name;
+    const void *icon;
+} folder_info[ZSW_APP_CATEGORY_COUNT] = {
+    [ZSW_APP_CATEGORY_TOOLS] = {"Tools", ZSW_LV_IMG_USE(folder_icon_tools)},
+    [ZSW_APP_CATEGORY_FITNESS] = {"Fitness", ZSW_LV_IMG_USE(folder_icon_fitness)},
+    [ZSW_APP_CATEGORY_SYSTEM] = {"System", ZSW_LV_IMG_USE(folder_icon_system)},
+    [ZSW_APP_CATEGORY_GAMES] = {"Games", ZSW_LV_IMG_USE(folder_icon_games)},
+    [ZSW_APP_CATEGORY_SENSORS] = {"Sensors", ZSW_LV_IMG_USE(folder_icon_sensors)},
+    [ZSW_APP_CATEGORY_RANDOM] = {"Random", ZSW_LV_IMG_USE(folder_icon_random)},
+};
 
 static lv_obj_t *picker_root;
 static lv_obj_t *gesture_root;
@@ -94,6 +93,7 @@ static void folder_app_clicked_cb(lv_event_t *e);
 static void next_page(void);
 static void prev_page(void);
 static void on_swipe_event(lv_event_t *e);
+static void add_press_feedback(lv_obj_t *slot);
 
 /**
  * @brief Cache object references from the XML-generated UI
@@ -128,6 +128,7 @@ static void cache_object_references(void)
             }
 
             lv_obj_set_user_data(app_slots[i], (void *)(intptr_t)i);
+            add_press_feedback(app_slots[i]);
         }
     }
 
@@ -139,7 +140,8 @@ static void cache_object_references(void)
         if (folder_close_btn != NULL) {
             folder_close_icon = lv_obj_get_child(folder_close_btn, 0);
             if (folder_close_icon != NULL) {
-                lv_image_set_src(folder_close_icon, ZSW_LV_IMG_USE(close_icon));
+                lv_image_set_src(folder_close_icon, LV_SYMBOL_CLOSE);
+                lv_obj_set_style_text_color(folder_close_icon, ZSW_COLOR_TEXT, LV_PART_MAIN);
             }
         }
     }
@@ -164,25 +166,20 @@ static void build_picker_items(void)
     num_picker_items = 0;
     int num_apps = zsw_app_manager_get_num_apps();
 
-    /* First, add all ROOT category apps */
     for (int i = 0; i < num_apps && num_picker_items < MAX_PICKER_ITEMS; i++) {
         application_t *app = zsw_app_manager_get_app(i);
         if (app && !app->hidden && app->category == ZSW_APP_CATEGORY_ROOT) {
-            picker_items[num_picker_items].type = PICKER_ITEM_APP;
-            picker_items[num_picker_items].app = app;
-            num_picker_items++;
+            picker_items[num_picker_items++] = (picker_item_t) {
+                .app = app
+            };
         }
     }
 
-    /* Then, add folders that have apps (skip ROOT folder) */
     for (int cat = ZSW_APP_CATEGORY_TOOLS; cat < ZSW_APP_CATEGORY_COUNT && num_picker_items < MAX_PICKER_ITEMS; cat++) {
         if (folder_has_apps((zsw_app_category_t)cat)) {
-            picker_items[num_picker_items].type = PICKER_ITEM_FOLDER;
-            picker_items[num_picker_items].folder.category = (zsw_app_category_t)cat;
-            picker_items[num_picker_items].folder.name = folder_info[cat].name;
-            picker_items[num_picker_items].folder.icon = folder_info[cat].icon;
-            picker_items[num_picker_items].folder.color = folder_info[cat].color;
-            num_picker_items++;
+            picker_items[num_picker_items++] = (picker_item_t) {
+                .folder = cat
+            };
         }
     }
 }
@@ -192,7 +189,7 @@ static int calculate_page_count(void)
     if (num_picker_items == 0) {
         return 1;
     }
-    return (num_picker_items + ITEMS_PER_PAGE - 1) / ITEMS_PER_PAGE;
+    return (num_picker_items + NUM_SLOTS - 1) / NUM_SLOTS;
 }
 
 static void next_page(void)
@@ -225,6 +222,70 @@ static void on_swipe_event(lv_event_t *e)
     lv_indev_wait_release(lv_indev_get_act());
 }
 
+/**
+ * @brief Show an icon, with a dark disc behind it if it is one of the older small ones.
+ */
+static void set_icon(lv_obj_t *icon_bg, lv_obj_t *icon, const void *src)
+{
+    lv_image_header_t header;
+    bool has_disc = (lv_image_decoder_get_info(src, &header) == LV_RESULT_OK) && (header.w >= FULL_ICON_SIZE);
+
+    lv_image_set_src(icon, src);
+    lv_obj_set_style_bg_color(icon_bg, ZSW_COLOR_SURFACE_HIGH, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(icon_bg, has_disc ? LV_OPA_TRANSP : LV_OPA_COVER, LV_PART_MAIN);
+}
+
+static void slot_anim_exec(void *var, int32_t value)
+{
+    lv_obj_t *slot = var;
+    lv_obj_t *icon = lv_obj_get_child(lv_obj_get_child(slot, 0), 0);
+
+    /* Only the slot itself is redrawn, and no layer is needed as with the opa style */
+    lv_obj_set_style_translate_y(slot, SLOT_ANIM_OFFSET_PX - (value * SLOT_ANIM_OFFSET_PX) / 255, LV_PART_MAIN);
+    lv_obj_set_style_image_opa(icon, value, LV_PART_MAIN);
+    lv_obj_set_style_text_opa(slot, value, LV_PART_MAIN);
+}
+
+static void animate_slots_in(void)
+{
+    int delay = 0;
+
+    for (int i = 0; i < NUM_SLOTS; i++) {
+        if (app_slots[i] == NULL || lv_obj_has_flag(app_slots[i], LV_OBJ_FLAG_HIDDEN)) {
+            continue;
+        }
+
+        lv_anim_t anim;
+        lv_anim_init(&anim);
+        lv_anim_set_var(&anim, app_slots[i]);
+        lv_anim_set_exec_cb(&anim, slot_anim_exec);
+        lv_anim_set_values(&anim, 0, 255);
+        lv_anim_set_duration(&anim, ZSW_ANIM_TIME);
+        lv_anim_set_delay(&anim, delay);
+        lv_anim_set_early_apply(&anim, true);
+        lv_anim_set_path_cb(&anim, lv_anim_path_ease_out);
+        lv_anim_start(&anim);
+
+        delay += SLOT_ANIM_STAGGER_MS;
+    }
+}
+
+static void on_slot_pressed_event(lv_event_t *e)
+{
+    lv_obj_t *icon = lv_obj_get_child(lv_obj_get_child(lv_event_get_target_obj(e), 0), 0);
+    bool pressed = lv_event_get_code(e) == LV_EVENT_PRESSED;
+
+    lv_obj_set_style_image_recolor(icon, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_image_recolor_opa(icon, pressed ? LV_OPA_40 : LV_OPA_TRANSP, LV_PART_MAIN);
+}
+
+static void add_press_feedback(lv_obj_t *slot)
+{
+    lv_obj_add_event_cb(slot, on_slot_pressed_event, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(slot, on_slot_pressed_event, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(slot, on_slot_pressed_event, LV_EVENT_PRESS_LOST, NULL);
+}
+
 static void populate_slot(int slot_index, picker_item_t *item)
 {
     if (slot_index < 0 || slot_index >= NUM_SLOTS) {
@@ -244,42 +305,20 @@ static void populate_slot(int slot_index, picker_item_t *item)
 
     lv_obj_remove_flag(app_slots[slot_index], LV_OBJ_FLAG_HIDDEN);
 
-    if (item->type == PICKER_ITEM_APP) {
-        application_t *app = item->app;
+    const void *icon = item->app ? item->app->icon : folder_info[item->folder].icon;
+    const char *name = item->app ? item->app->name : folder_info[item->folder].name;
 
-        if (app_icons[slot_index] && app->icon) {
-            lv_image_set_src(app_icons[slot_index], app->icon);
-            lv_obj_set_style_image_recolor_opa(app_icons[slot_index], LV_OPA_TRANSP, LV_PART_MAIN);
-        }
-
-        if (app_labels[slot_index] && app->name) {
-            lv_label_set_text(app_labels[slot_index], app->name);
-        }
-
-        if (app_icon_bgs[slot_index]) {
-            lv_obj_set_style_bg_color(app_icon_bgs[slot_index],
-                                      lv_color_hex(0x1e2028), LV_PART_MAIN);
-        }
-    } else {
-        if (app_icons[slot_index] && item->folder.icon) {
-            lv_image_set_src(app_icons[slot_index], item->folder.icon);
-            lv_obj_set_style_image_recolor_opa(app_icons[slot_index], LV_OPA_TRANSP, LV_PART_MAIN);
-        }
-
-        if (app_labels[slot_index] && item->folder.name) {
-            lv_label_set_text(app_labels[slot_index], item->folder.name);
-        }
-
-        if (app_icon_bgs[slot_index]) {
-            lv_obj_set_style_bg_color(app_icon_bgs[slot_index],
-                                      item->folder.color, LV_PART_MAIN);
-        }
+    if (app_icons[slot_index] && app_icon_bgs[slot_index] && icon) {
+        set_icon(app_icon_bgs[slot_index], app_icons[slot_index], icon);
+    }
+    if (app_labels[slot_index] && name) {
+        lv_label_set_text(app_labels[slot_index], name);
     }
 }
 
 static void populate_page(int page_index)
 {
-    int start_index = page_index * ITEMS_PER_PAGE;
+    int start_index = page_index * NUM_SLOTS;
 
     for (int i = 0; i < NUM_SLOTS; i++) {
         int item_index = start_index + i;
@@ -296,6 +335,7 @@ static void populate_page(int page_index)
     lv_subject_set_int(&app_picker_page_index, current_page);
 
     update_nav_arrows();
+    animate_slots_in();
 }
 
 static void update_nav_arrows(void)
@@ -364,7 +404,7 @@ static void show_folder_contents(zsw_app_category_t category)
         application_t *app = zsw_app_manager_get_app(i);
         if (app && !app->hidden && app->category == category) {
             lv_obj_t *app_btn = lv_obj_create(folder_grid);
-            lv_obj_set_size(app_btn, 55, 70);
+            lv_obj_set_size(app_btn, 57, 72);
             lv_obj_set_style_bg_opa(app_btn, LV_OPA_TRANSP, LV_PART_MAIN);
             lv_obj_set_style_border_width(app_btn, 0, LV_PART_MAIN);
             lv_obj_set_style_pad_all(app_btn, 0, LV_PART_MAIN);
@@ -372,29 +412,28 @@ static void show_folder_contents(zsw_app_category_t category)
             lv_obj_add_flag(app_btn, LV_OBJ_FLAG_CLICKABLE);
 
             lv_obj_t *icon_bg = lv_obj_create(app_btn);
-            lv_obj_set_size(icon_bg, 55, 55);
+            lv_obj_set_size(icon_bg, FULL_ICON_SIZE, FULL_ICON_SIZE);
             lv_obj_align(icon_bg, LV_ALIGN_TOP_MID, 0, 0);
-            lv_obj_set_style_radius(icon_bg, 28, LV_PART_MAIN);
-            lv_obj_set_style_bg_color(icon_bg, lv_color_hex(0x1e2028), LV_PART_MAIN);
+            lv_obj_set_style_radius(icon_bg, LV_RADIUS_CIRCLE, LV_PART_MAIN);
             lv_obj_set_style_border_width(icon_bg, 0, LV_PART_MAIN);
+            lv_obj_set_style_pad_all(icon_bg, 0, LV_PART_MAIN);
             lv_obj_remove_flag(icon_bg, LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_remove_flag(icon_bg, LV_OBJ_FLAG_CLICKABLE);
 
+            lv_obj_t *icon = lv_image_create(icon_bg);
+            lv_obj_center(icon);
             if (app->icon) {
-                lv_obj_t *icon = lv_image_create(icon_bg);
-                lv_image_set_src(icon, app->icon);
-                lv_obj_center(icon);
+                set_icon(icon_bg, icon, app->icon);
             }
 
-            lv_obj_t *label = lv_label_create(app_btn);
-            lv_label_set_text(label, app->name);
+            lv_obj_t *label = zsw_ui_label_create(app_btn, app->name, ZSW_FONT_CAPTION, ZSW_COLOR_TEXT);
             lv_obj_align(label, LV_ALIGN_BOTTOM_MID, 0, 0);
-            lv_obj_set_style_text_color(label, lv_color_white(), LV_PART_MAIN);
-            lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+            lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_CLIP);
             lv_obj_set_width(label, 60);
 
             lv_obj_set_user_data(app_btn, app);
             lv_obj_add_event_cb(app_btn, folder_app_clicked_cb, LV_EVENT_SHORT_CLICKED, NULL);
+            add_press_feedback(app_btn);
         }
     }
 
@@ -415,15 +454,15 @@ void app_picker_on_app_clicked(lv_event_t *e)
 
     picker_item_t *item = slot_items[slot_index];
 
-    if (item->type == PICKER_ITEM_APP) {
+    if (item->app) {
         LOG_DBG("App clicked: %s (slot %d)", item->app->name, slot_index);
 
         if (app_selected_cb) {
             app_selected_cb(item->app);
         }
     } else {
-        LOG_DBG("Folder clicked: %s (slot %d)", item->folder.name, slot_index);
-        show_folder_contents(item->folder.category);
+        LOG_DBG("Folder clicked: %s (slot %d)", folder_info[item->folder].name, slot_index);
+        show_folder_contents(item->folder);
     }
 }
 
@@ -457,11 +496,9 @@ void app_picker_on_nav_right_clicked(lv_event_t *e)
 }
 
 lv_obj_t *app_picker_ui_create(lv_obj_t *root, lv_group_t *group,
-                               app_picker_on_app_selected_cb on_app_selected,
-                               const zsw_app_folder_info_t *folders)
+                               app_picker_on_app_selected_cb on_app_selected)
 {
     app_selected_cb = on_app_selected;
-    folder_info = folders;
     open_folder = ZSW_APP_CATEGORY_INVALID;
 
     build_picker_items();

@@ -28,22 +28,15 @@
 typedef void (*app_picker_on_app_selected_cb)(application_t *app);
 
 /**
- * @brief Callback function type for when the app picker is closed
- */
-typedef void (*app_picker_on_close_cb)(void);
-
-/**
  * @brief Initialize and show the app picker UI
  *
  * @param root Parent LVGL object to attach the app picker to
  * @param group LVGL input group for encoder/button navigation
  * @param on_app_selected Callback when an app is selected
- * @param folder_info Array of folder info (size ZSW_APP_CATEGORY_COUNT)
  * @return lv_obj_t* The root object of the app picker UI
  */
 lv_obj_t *app_picker_ui_create(lv_obj_t *root, lv_group_t *group,
-                               app_picker_on_app_selected_cb on_app_selected,
-                               const zsw_app_folder_info_t *folder_info);
+                               app_picker_on_app_selected_cb on_app_selected);
 
 /**
  * @brief Delete the app picker UI and clean up resources

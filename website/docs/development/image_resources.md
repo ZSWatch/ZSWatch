@@ -102,18 +102,26 @@ A few images that must work without the resource image, or that are used in ways
 
 ## Adding New Image Resources
 
-To add a new icon or image (for example, an app icon):
+### App and Folder Icons
 
-### 1. Create the Source Image
+Choose a glyph from [Font Awesome 5](https://fontawesome.com/v5/search) and copy its four-digit Unicode value. From the repository root, run the generator with the icon type, name, Unicode value and RGB color.
 
-Find or create a `.png` image. App icons are typically **32×32 pixels** with a transparent background.
+```sh
+python -m pip install Pillow
+python app/scripts/generate_app_icons.py app my_app f0eb 3b82f6
+python app/scripts/generate_app_icons.py folder my_folder f07b ff9500
+```
 
-### 2. Convert to an LVGL `.bin` File
+Each command writes one 56×56 icon to `app/src/images/binaries/S/`. Apps use a colored disc with a white glyph. Folders use a dark disc with a colored ring and glyph. The examples create `app_icon_my_app.bin` and `folder_icon_my_folder.bin`.
 
-Use the converter that comes with LVGL. Name the `.png` what the image shall be called in the code:
+Use `--preview icon.png` to check the design without writing a `.bin` file. Adjust the glyph size with `--scale 0.6` to fill 60% of the disc. Commit the `.bin` file and [upload the resources](#uploading-images-to-the-watch).
+
+### Custom Images
+
+For your own artwork, use the converter that comes with LVGL. The app picker expects a 56×56 image including the disc. It adds a dark disc behind smaller images. Name the PNG after the resource you will use in code.
 
 ```bash
-python $ZEPHYR_BASE/../modules/lib/gui/lvgl/scripts/LVGLImage.py --ofmt BIN --cf RGB565A8 -o app/src/images/binaries/S/ my_app_icon.png
+python $ZEPHYR_BASE/../modules/lib/gui/lvgl/scripts/LVGLImage.py --ofmt BIN --cf RGB565A8 -o app/src/images/binaries/S/ app_icon_my_app.png
 ```
 
 Use `--cf RGB565A8` if the image has transparency and `--cf RGB565` for opaque images. Do not use compression or the indexed formats, they have to be decoded to RAM before drawing.
@@ -126,16 +134,14 @@ python app/scripts/lvgl_c_array_to_bin_lvgl9.py <path_to_.c_file> app/src/images
 
 Only the `.bin` file is added to the repository. The native simulator picks it up on the next build.
 
-### 3. Upload to the Watch
-
-Upload the updated image resources to the watch using one of the [upload methods](#uploading-images-to-the-watch) above.
+On hardware, [upload the updated resources](#uploading-images-to-the-watch).
 
 ### Using the Image in Code
 
 In your source file, declare and use the image with the ZSWatch macros:
 
 ```c
-ZSW_LV_IMG_DECLARE(my_app_icon);               // File scope declaration
+ZSW_LV_IMG_DECLARE(app_icon_my_app);               // File scope declaration
 
-.icon = ZSW_LV_IMG_USE(my_app_icon),           // In application_t struct or LVGL code
+.icon = ZSW_LV_IMG_USE(app_icon_my_app),           // In application_t struct or LVGL code
 ```

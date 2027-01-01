@@ -61,7 +61,7 @@ static void on_reboot_changed(lv_setting_value_t value, bool final);
 static void on_swipe_back_changed(lv_setting_value_t value, bool final);
 static void on_watchface_tick_interval_changed(lv_setting_value_t value, bool final);
 
-ZSW_LV_IMG_DECLARE(settings);
+ZSW_LV_IMG_DECLARE(app_icon_settings);
 
 typedef struct setting_app {
     zsw_settings_brightness_t           brightness;
@@ -94,7 +94,7 @@ static setting_app_t settings_app = {
 
 static application_t app = {
     .name = "Settings",
-    .icon = ZSW_LV_IMG_USE(settings),
+    .icon = ZSW_LV_IMG_USE(app_icon_settings),
     .start_func = settings_app_start,
     .stop_func = settings_app_stop,
     .back_func = settings_app_back,

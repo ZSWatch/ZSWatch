@@ -40,13 +40,6 @@ typedef enum {
     ZSW_APP_CATEGORY_INVALID
 } zsw_app_category_t;
 
-typedef struct {
-    const char *name;
-    const void *icon;
-    zsw_app_category_t category;
-    lv_color_t color;
-} zsw_app_folder_info_t;
-
 typedef enum {
     ZSW_APP_STATE_STOPPED,      // App is not running
     ZSW_APP_STATE_UI_VISIBLE,   // App UI is visible and safe to use
